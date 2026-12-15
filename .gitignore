@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.next/
+*.tsbuildinfo
+.env
+tests/e2e/resultados/
+tests/api/resultados/
+tests/concurrencia/resultados/
+reportes/
+# Versiones anteriores de la documentación (plan, sección 3)
+Proyecto/util/

@@ -1,0 +1,10 @@
+**/node_modules
+**/dist
+**/.next
+**/*.tsbuildinfo
+.git
+Proyecto
+tests/e2e/resultados
+tests/api/resultados
+reportes
+infra

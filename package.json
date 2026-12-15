@@ -1,0 +1,31 @@
+{
+  "name": "medireserva",
+  "version": "0.1.0",
+  "private": true,
+  "description": "MediReserva v1: sistema de reserva de citas médicas (monorepo)",
+  "workspaces": [
+    "packages/mensajes",
+    "packages/dominio",
+    "apps/api",
+    "apps/worker",
+    "apps/simuladores",
+    "apps/web",
+    "tests/api",
+    "tests/e2e"
+  ],
+  "scripts": {
+    "build:paquetes": "npm run build -w @medireserva/mensajes -w @medireserva/dominio",
+    "build": "npm run build:paquetes && npm run build -w @medireserva/api -w @medireserva/worker -w @medireserva/simuladores",
+    "test:unit": "npm run build:paquetes && npm test -w @medireserva/dominio -w @medireserva/mensajes",
+    "up": "docker compose -f docker/compose.yaml up -d --build --wait",
+    "seed": "docker compose -f docker/compose.yaml run --rm seed",
+    "down": "docker compose -f docker/compose.yaml down -v",
+    "test:api": "docker compose -f docker/compose.yaml -f docker/compose.pruebas.yaml run --rm pruebas-api",
+    "test:concurrencia": "docker compose -f docker/compose.yaml -f docker/compose.pruebas.yaml run --rm concurrencia",
+    "test:e2e": "docker compose -f docker/compose.yaml -f docker/compose.pruebas.yaml run --rm playwright",
+    "trazabilidad": "node scripts/trazabilidad.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}
