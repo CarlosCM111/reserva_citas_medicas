@@ -92,7 +92,8 @@ export class SesionesController {
 
     if (fallos >= (p['PAR-22a'] as number) && !(await captcha.valido(b?.captcha))) {
       await verify(await hashParaComparar(), clave).catch(() => false); // mismo costo (S-99)
-      throw err.dato(msg('MSG-03'), 'CAPTCHA_REQUERIDO', { tiempoServidorMs: ms(inicio) });
+      res.setHeader('server-timing', `app;dur=${ms(inicio)}`);
+      throw err.dato(msg('MSG-03'), 'CAPTCHA_REQUERIDO');
     }
 
     const okClave = await verify(usuario?.hash_clave ?? (await hashParaComparar()), clave).catch(() => false);
@@ -117,6 +118,7 @@ export class SesionesController {
       if (usuario) {
         await auditar({ usuarioId: usuario.id, rol: usuario.rol, ip }, { accion: 'Inicio de sesión', entidad: 'usuario', entidadId: usuario.id, resultado: RESULTADO.rechazado });
       }
+      res.setHeader('server-timing', `app;dur=${ms(inicio)}`);
       throw err.sesion(T.credencialesIncorrectas, 'CREDENCIALES');
     }
 

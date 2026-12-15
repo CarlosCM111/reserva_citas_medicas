@@ -1,0 +1,222 @@
+/**
+ * Cliente de pruebas de API contra el stack de Docker Compose.
+ * Variables: API_URL, SIMULADORES_URL, MAILPIT_URL, DATABASE_URL_ADMIN.
+ * Toda la preparación usa endpoints /qa (solo en QA) y datos semilla: no hay credenciales reales.
+ */
+import pg from 'pg';
+
+export const API = process.env.API_URL ?? 'http://localhost:4000';
+export const SIM = process.env.SIMULADORES_URL ?? 'http://localhost:4100';
+export const MAILPIT = process.env.MAILPIT_URL ?? 'http://localhost:8025';
+const DB_URL = process.env.DATABASE_URL_ADMIN ?? 'postgres://medireserva:medireserva@localhost:5432/medireserva';
+
+export interface Respuesta<T = any> {
+  status: number;
+  body: T;
+  headers: Headers;
+  ms: number;
+}
+
+export interface Opciones {
+  token?: string;
+  ip?: string;
+  headers?: Record<string, string>;
+}
+
+let ipContador = 0;
+/** IP pública distinta por prueba, para que los límites por IP no se crucen entre casos. */
+export function ipNueva(): string {
+  ipContador++;
+  return `181.${50 + (ipContador >> 16)}.${(ipContador >> 8) & 255}.${ipContador & 255}`;
+}
+
+export async function api<T = any>(metodo: string, ruta: string, cuerpo?: unknown, o: Opciones = {}): Promise<Respuesta<T>> {
+  const headers: Record<string, string> = { 'x-forwarded-for': o.ip ?? '181.40.0.1', ...(o.headers ?? {}) };
+  if (cuerpo !== undefined) headers['content-type'] = 'application/json';
+  if (o.token) headers.authorization = `Bearer ${o.token}`;
+  const t0 = performance.now();
+  const r = await fetch(API + ruta, { method: metodo, headers, body: cuerpo === undefined ? undefined : JSON.stringify(cuerpo) });
+  const texto = await r.text();
+  let body: any = texto;
+  try {
+    body = texto ? JSON.parse(texto) : undefined;
+  } catch {
+    /* texto plano */
+  }
+  return { status: r.status, body, headers: r.headers, ms: performance.now() - t0 };
+}
+
+export const get = <T = any>(ruta: string, o?: Opciones) => api<T>('GET', ruta, undefined, o);
+export const post = <T = any>(ruta: string, b?: unknown, o?: Opciones) => api<T>('POST', ruta, b ?? {}, o);
+export const put = <T = any>(ruta: string, b?: unknown, o?: Opciones) => api<T>('PUT', ruta, b ?? {}, o);
+export const del = <T = any>(ruta: string, o?: Opciones) => api<T>('DELETE', ruta, undefined, o);
+
+// ---------- Entorno de QA ----------
+export async function reiniciar(): Promise<void> {
+  const r = await post('/qa/reiniciar');
+  if (r.status !== 200) throw new Error(`reiniciar: ${r.status} ${JSON.stringify(r.body)}`);
+}
+
+/** Fija el reloj en hora de la sede ("2026-12-15T10:00:00") y dispara los trabajos vencidos. */
+export async function fijarReloj(fijar: string): Promise<void> {
+  const r = await post('/qa/reloj', { fijar });
+  if (r.status !== 200) throw new Error(`reloj: ${r.status} ${JSON.stringify(r.body)}`);
+}
+export async function avanzar(segundos: number): Promise<void> {
+  const r = await post('/qa/reloj', { avanzarSegundos: segundos });
+  if (r.status !== 200) throw new Error(`reloj: ${r.status}`);
+}
+export async function procesarTrabajos(): Promise<number> {
+  return (await post('/qa/trabajos/procesar')).body.trabajosEjecutados;
+}
+export async function eliminarUsuario(correo: string) {
+  await post('/qa/eliminar-usuario', { correo });
+}
+export async function totp(correo: string): Promise<string> {
+  return (await get(`/qa/totp/${encodeURIComponent(correo)}`)).body.codigo;
+}
+
+// ---------- Base de datos (solo lectura de verificación) ----------
+let pool: pg.Pool | undefined;
+export async function sql<T = any>(texto: string, valores: unknown[] = []): Promise<T[]> {
+  pool ??= new pg.Pool({ connectionString: DB_URL, max: 3 });
+  return (await pool.query(texto, valores)).rows as T[];
+}
+export async function cerrarBd() {
+  await pool?.end();
+  pool = undefined;
+}
+
+// ---------- Simuladores ----------
+export async function mensajesCanal(canal: 'sms' | 'voz' | 'whatsapp', numero?: string): Promise<{ numero: string; texto: string; codigo?: string; resultado: string }[]> {
+  const r = await fetch(`${SIM}/control/${canal}/mensajes${numero ? `?numero=${encodeURIComponent(numero)}` : ''}`);
+  return r.json();
+}
+export async function modoCanal(canal: 'sms' | 'voz' | 'whatsapp', modo: 'ok' | 'caida' | 'timeout') {
+  await fetch(`${SIM}/control/${canal}/modo`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ modo }) });
+}
+
+// ---------- Mailpit ----------
+export interface Correo {
+  ID: string;
+  Subject: string;
+  To: { Address: string }[];
+}
+export async function correosPara(direccion: string): Promise<(Correo & { Text: string })[]> {
+  await procesarTrabajos();
+  const r = await fetch(`${MAILPIT}/api/v1/search?query=${encodeURIComponent(`to:"${direccion}"`)}&limit=200`);
+  const j = (await r.json()) as { messages: Correo[] };
+  const out: (Correo & { Text: string })[] = [];
+  for (const m of j.messages ?? []) {
+    const d = (await (await fetch(`${MAILPIT}/api/v1/message/${m.ID}`)).json()) as { Text: string };
+    out.push({ ...m, Text: d.Text });
+  }
+  return out.reverse(); // más antiguo primero
+}
+/** Extrae el token del último enlace del correo (…?token=XYZ o …/ruta/XYZ). */
+export function tokenDe(texto: string, ruta: string): string {
+  const re = new RegExp(`${ruta.replace(/[/?]/g, (c) => '\\' + c)}[=/]?([A-Za-z0-9_-]{20,})`);
+  const m = re.exec(texto);
+  if (!m) throw new Error(`Sin enlace ${ruta} en: ${texto}`);
+  return m[1];
+}
+
+// ---------- Personas ----------
+export const CLAVES: Record<string, string> = {
+  'laura@clinica.com': 'Laura2026Seg',
+  'pedro@clinica.com': 'Pedro2026Seg',
+  'adm.norte@clinica.com': 'Norte2026Seg',
+  'rec.norte@clinica.com': 'Recep2026Seg',
+  'dr.nunez@clinica.com': 'Nunez2026Seg',
+  'dra.ortiz@clinica.com': 'Ortiz2026Seg',
+  'ana@correo.com': 'Medi2026Seg',
+  'luis@correo.com': 'Luis2026Seg',
+  'marta@correo.com': 'Marta2026Seg',
+  'rosa@correo.com': 'Rosa2026Seg',
+};
+
+/** Inicia sesión (con TOTP para el personal interno) y devuelve el token de sesión. */
+export async function sesion(correo: string, o: Opciones = {}): Promise<string> {
+  const r = await post('/sesion', { correo, clave: CLAVES[correo] }, o);
+  if (r.status !== 200) throw new Error(`sesion ${correo}: ${r.status} ${JSON.stringify(r.body)}`);
+  if (r.body.paso === 'totp') {
+    const t = await post('/sesion/totp', { desafio: r.body.desafio, codigo: await totp(correo) }, o);
+    if (t.status !== 200) throw new Error(`totp ${correo}: ${t.status} ${JSON.stringify(t.body)}`);
+    return t.body.token;
+  }
+  return r.body.token;
+}
+
+export function registroValido(extra: Record<string, unknown> = {}) {
+  return {
+    tipoDocumento: 'CC',
+    documento: '1020304050',
+    nombres: 'Ana',
+    apellidos: 'Pérez',
+    nacimiento: '1990-05-10',
+    correo: 'ana@correo.com',
+    celular: '+57 300 123 4567',
+    clave: 'Medi2026Seg',
+    aceptaPolitica: true,
+    versionPolitica: '2026-12',
+    ...extra,
+  };
+}
+
+export function p95(xs: number[]): number {
+  const s = [...xs].sort((a, b) => a - b);
+  return s[Math.min(s.length - 1, Math.ceil(0.95 * s.length) - 1)];
+}
+
+/** Tiempo medido en el servidor (S-99): cabecera Server-Timing o campo tiempoServidorMs. */
+export function tiempoServidor(r: Respuesta): number {
+  const h = r.headers.get('server-timing');
+  const m = h ? /dur=([\d.]+)/.exec(h) : null;
+  if (m) return Number(m[1]);
+  if (typeof r.body?.tiempoServidorMs === 'number') return r.body.tiempoServidorMs;
+  throw new Error('Respuesta sin tiempo de servidor');
+}
+
+export const login = (correo: string, clave: string, o: Opciones & { captcha?: string } = {}) =>
+  post('/sesion', { correo, clave, ...(o.captcha ? { captcha: o.captcha } : {}) }, o);
+
+/**
+ * Crea pacientes de prueba directamente en la BD de QA (correo verificado, celular pendiente)
+ * con una sesión lista; devuelve los tokens. Evita 1.000 hashes Argon2 en casos de volumen.
+ */
+export async function pacientesDePrueba(prefijo: string, celulares: string[]): Promise<string[]> {
+  const tokens = celulares.map((_, i) => `prueba-${prefijo}-${i}-${'x'.repeat(24)}`);
+  await sql(
+    `WITH datos AS (
+       SELECT gen_random_uuid() AS id, i, cel, tok FROM unnest($1::text[], $2::text[]) WITH ORDINALITY AS t(cel, tok, i)
+     ), u AS (
+       INSERT INTO usuario (id, tipo_doc, documento_canonico, documento_original, nombres, apellidos, nacimiento, correo, correo_verificado,
+                            celular_e164, estado_celular, hash_clave, rol, creado_en)
+       SELECT d.id, 'CC', $3 || d.i, $3 || d.i, 'Prueba', 'Volumen', '1990-01-01', $3 || d.i || '@correo.com', true,
+              d.cel, 'pendiente', (SELECT hash_clave FROM usuario WHERE correo = 'ana@correo.com'), 'paciente', now()
+       FROM datos d RETURNING id, correo
+     )
+     INSERT INTO sesion (id, token_hash, usuario_id, creada_en, ultimo_uso, mfa_ok, ip)
+     SELECT gen_random_uuid(), encode(sha256(convert_to(d.tok, 'UTF8')), 'hex'), d.id, r.ahora, r.ahora, true, '181.1.1.1'
+     FROM datos d, LATERAL (SELECT (SELECT base_simulada FROM reloj_qa WHERE id = 1) AS ahora) r`,
+    [celulares, tokens, prefijo],
+  );
+  return tokens;
+}
+
+export interface Catalogo {
+  sedes: { id: string; nombre: string; zona: string; activa: boolean }[];
+  especialidades: { id: string; nombre: string; activa: boolean }[];
+  medicos: { id: string; nombre: string; usuarioId: string | null; combinaciones: { especialidadId: string; sedeId: string }[] }[];
+}
+export async function catalogo(): Promise<Catalogo & { sede: (n: string) => string; esp: (n: string) => string; medico: (n: string) => string }> {
+  const c = (await get<Catalogo>('/catalogo')).body;
+  return {
+    ...c,
+    sede: (n) => c.sedes.find((s) => s.nombre === n)!.id,
+    esp: (n) => c.especialidades.find((s) => s.nombre === n)!.id,
+    medico: (n) => c.medicos.find((m) => m.nombre.includes(n))!.id,
+  };
+}
+export const idUsuario = async (correo: string): Promise<string> => (await sql(`SELECT id FROM usuario WHERE correo = $1`, [correo]))[0].id;
+export const auditoria = (where: string, valores: unknown[] = []) => sql(`SELECT * FROM auditoria WHERE ${where} ORDER BY utc`, valores);

@@ -13,6 +13,7 @@ import { CelularController } from './identidad/celular';
 import { RecuperacionController } from './identidad/recuperacion';
 import { MfaController } from './identidad/mfa';
 import { UsuariosController } from './identidad/usuarios';
+import { PreferenciasController } from './identidad/preferencias';
 import { CatalogoController } from './catalogo/catalogo';
 import { ParametrosController } from './parametros/parametros';
 import { AgendaController } from './agenda/agenda';
@@ -46,6 +47,7 @@ function moduloQa(): Type[] {
     RecuperacionController,
     MfaController,
     UsuariosController,
+    PreferenciasController,
     CatalogoController,
     ParametrosController,
     AgendaController,

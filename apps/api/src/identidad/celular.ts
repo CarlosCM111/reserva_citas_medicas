@@ -148,7 +148,8 @@ export class CelularController {
     if ((await enviadosHoy(numero, dia)) >= (p['PAR-32dia'] as number)) throw err.limite(T.maximoCodigos, 'MAXIMO_CODIGOS');
     if (canal === 'voz') {
       const sms = await smsSinVerificar(numero, s.usuarioId);
-      if (sms < (p['PAR-32sms'] as number) && (await verificador.disponible('sms'))) {
+      const smsFallido = await uno<{ n: number }>(pool, `SELECT count(*)::int AS n FROM envio_codigo WHERE numero = $1 AND canal = 'sms' AND NOT exito AND enviado_en > $2`, [numero, new Date(ahora.getTime() - (p['PAR-27vigencia'] as number) * 60_000)]);
+      if (sms < (p['PAR-32sms'] as number) && !(smsFallido?.n) && (await verificador.disponible('sms'))) {
         throw err.dato('Primero pide el código por SMS', 'VOZ_NO_DISPONIBLE');
       }
     }
@@ -157,6 +158,7 @@ export class CelularController {
     const resultado = await verificador.enviarCodigo(canal, numero, codigo);
     const ahoraEnvio = reloj.now();
     if (resultado === 'fallo') {
+      await pool.query(`INSERT INTO envio_codigo (numero, canal, dia_sede, hora_sede, enviado_en, exito) VALUES ($1,$2,$3,$4,$5,false)`, [numero, canal, dia, partesEnZona(ahora, ZONA).hora, ahora]);
       const otro = canal === 'sms' ? 'voz' : 'sms';
       if (!(await verificador.disponible(otro))) {
         await activarSinVerificar(s.usuarioId, s.ip);

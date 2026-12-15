@@ -1,0 +1,18 @@
+{
+  "name": "@medireserva/pruebas-api",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@medireserva/mensajes": "0.1.0",
+    "@medireserva/dominio": "0.1.0",
+    "@types/node": "^24.0.0",
+    "otplib": "^12.0.1",
+    "pg": "^8.16.0",
+    "@types/pg": "^8.15.0",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.0"
+  }
+}

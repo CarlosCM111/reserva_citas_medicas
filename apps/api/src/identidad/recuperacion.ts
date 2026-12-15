@@ -3,8 +3,8 @@
  * Respuesta neutra para correos existentes e inexistentes; un enlace nuevo invalida el anterior;
  * al cambiar la contraseña se cierran todas las sesiones; la MFA del personal no se reinicia.
  */
-import { Body, Controller, Get, HttpCode, Param, Post, Req } from '@nestjs/common';
-import type { Request } from 'express';
+import { Body, Controller, Get, HttpCode, Param, Post, Req, Res } from '@nestjs/common';
+import type { Request, Response } from 'express';
 import { hash } from '@node-rs/argon2';
 import { normalizarCorreo, validarClave } from '@medireserva/dominio';
 import { RESULTADO, T } from '@medireserva/mensajes';
@@ -35,7 +35,8 @@ async function tokenVigente(token: string) {
 export class RecuperacionController {
   @Post()
   @HttpCode(200)
-  async solicitar(@Body() b: { correo?: string }, @Req() req: Request) {
+  async solicitar(@Body() b: { correo?: string }, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    const inicio = process.hrtime.bigint();
     const ip = ipDe(req);
     if (await superaLimitePorMinuto(`recuperacion:${ip}`, 30)) throw err.limite(T.demasiadosIntentos);
     const correo = normalizarCorreo(String(b?.correo ?? ''));
@@ -61,6 +62,7 @@ export class RecuperacionController {
         await encolar(c, 'nada', {});
       }
     });
+    res.setHeader('server-timing', `app;dur=${Number(process.hrtime.bigint() - inicio) / 1e6}`);
     return { mensaje: T.recuperacionNeutra };
   }
 
