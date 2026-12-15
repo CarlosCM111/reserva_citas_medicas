@@ -1,0 +1,133 @@
+# MediReserva · entorno local y de QA de un solo comando (plan, sección 11.7.1)
+#   docker compose -f docker/compose.yaml up -d --build --wait
+#   docker compose -f docker/compose.yaml run --rm seed
+# Las credenciales de este archivo son valores de prueba del entorno local (sin secretos reales).
+name: medireserva
+
+x-entorno-app: &entorno-app
+  DATABASE_URL: postgres://medireserva_app:app@postgres:5432/medireserva
+  DATABASE_URL_ADMIN: postgres://medireserva:medireserva@postgres:5432/medireserva
+  REDIS_URL: redis://redis:6379
+  SIMULADORES_URL: http://simuladores:4100
+  SMTP_HOST: mailpit
+  SMTP_PORT: "1025"
+  MAILPIT_URL: http://mailpit:8025
+  WEB_URL: ${WEB_URL:-http://localhost:3000}
+  ENTORNO: qa
+  MODO: qa
+
+services:
+  postgres:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: medireserva
+      POSTGRES_PASSWORD: medireserva
+      POSTGRES_DB: medireserva
+      TZ: UTC
+    ports: ["${PUERTO_PG:-5432}:5432"]
+    volumes:
+      - datos-pg:/var/lib/postgresql
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U medireserva -d medireserva"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+    networks: [medireserva]
+
+  redis:
+    image: redis:8
+    ports: ["${PUERTO_REDIS:-6379}:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+    networks: [medireserva]
+
+  mailpit:
+    image: axllent/mailpit:latest
+    ports: ["8025:8025", "1025:1025"]
+    environment:
+      MP_MAX_MESSAGES: "5000"
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+    networks: [medireserva]
+
+  simuladores:
+    build:
+      context: ..
+      dockerfile: apps/simuladores/Dockerfile
+      target: qa
+    image: medireserva/simuladores:qa
+    environment:
+      URL_WEBHOOK_PASARELA: http://api:4000/pasarela/webhook
+      DEMORA_TIMEOUT_MS: "15000"
+    ports: ["4100:4100"]
+    networks: [medireserva]
+
+  api:
+    build:
+      context: ..
+      dockerfile: apps/api/Dockerfile
+      target: qa
+    image: medireserva/api:qa
+    environment:
+      <<: *entorno-app
+      PUERTO: "4000"
+    ports: ["4000:4000"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      mailpit: { condition: service_healthy }
+      simuladores: { condition: service_healthy }
+    networks: [medireserva]
+
+  worker:
+    build:
+      context: ..
+      dockerfile: apps/worker/Dockerfile
+      target: qa
+    image: medireserva/worker:qa
+    environment:
+      <<: *entorno-app
+    depends_on:
+      api: { condition: service_healthy }
+    networks: [medireserva]
+
+  web:
+    build:
+      context: ..
+      dockerfile: apps/web/Dockerfile
+      target: qa
+    image: medireserva/web:qa
+    environment:
+      API_URL: http://api:4000
+      PORT: "3000"
+      HOSTNAME: 0.0.0.0
+    ports: ["3000:3000"]
+    depends_on:
+      api: { condition: service_healthy }
+    networks: [medireserva]
+
+  # Datos semilla de la sección 14.3 y reloj en 15/12/2026 10:00:00 (se ejecuta y termina)
+  seed:
+    image: medireserva/api:qa
+    profiles: [seed]
+    environment:
+      <<: *entorno-app
+    command: ["node", "apps/api/dist/qa/seed-cli.js"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    networks: [medireserva]
+
+volumes:
+  datos-pg:
+
+networks:
+  medireserva:
+    name: ${RED_COMPOSE:-medireserva}
