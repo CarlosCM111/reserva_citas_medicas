@@ -56,7 +56,7 @@ export async function sembrar(): Promise<{ reloj: string }> {
        ON CONFLICT (id) DO UPDATE SET base_simulada = $1, base_real = now(), congelado = true`,
       [ahora],
     );
-    await c.query('INSERT INTO parametro_conjunto (version, valores, creado_en) VALUES (1, $1, $2)', [JSON.stringify(parametrosPorDefecto()), ahora]);
+    await c.query('INSERT INTO parametro_conjunto (version, valores, creado_en) VALUES (12, $1, $2)', [JSON.stringify(parametrosPorDefecto()), ahora]);
     await c.query(`INSERT INTO bandera_funcionalidad (nombre, activa, entorno, cambiado_en) VALUES ('gestion_citas_afectadas', false, $1, $2)`, [config.entorno, ahora]);
 
     const sedeId: Record<string, string> = {};

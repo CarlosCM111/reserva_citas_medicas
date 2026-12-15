@@ -1,0 +1,42 @@
+# Contenedores de prueba que corren contra el stack de docker/compose.yaml (misma red).
+#   docker compose -f docker/compose.yaml -f docker/compose.pruebas.yaml run --rm pruebas-api
+#   docker compose -f docker/compose.yaml -f docker/compose.pruebas.yaml run --rm playwright
+x-entorno-pruebas: &entorno-pruebas
+  API_URL: http://api:4000
+  WEB_URL: http://web:3000
+  SIMULADORES_URL: http://simuladores:4100
+  MAILPIT_URL: http://mailpit:8025
+  DATABASE_URL_ADMIN: postgres://medireserva:medireserva@postgres:5432/medireserva
+  DATABASE_URL_APP: postgres://medireserva_app:app@postgres:5432/medireserva
+
+services:
+  pruebas-api:
+    build:
+      context: ..
+      dockerfile: docker/pruebas.Dockerfile
+      target: pruebas-api
+    image: medireserva/pruebas-api:local
+    profiles: [pruebas]
+    environment: *entorno-pruebas
+    volumes:
+      - ../tests/api/resultados:/app/tests/api/resultados
+    networks: [medireserva]
+
+  playwright:
+    image: mcr.microsoft.com/playwright:v1.66.0-noble
+    profiles: [pruebas]
+    working_dir: /repo/tests/e2e
+    init: true
+    ipc: host
+    environment:
+      <<: *entorno-pruebas
+      CI: "1"
+      PLAYWRIGHT_BROWSERS_PATH: /ms-playwright
+    command: ["bash", "-lc", "npm ci --no-audit --no-fund --prefix /repo -w @medireserva/e2e -w @medireserva/mensajes >/dev/null && npm run build --prefix /repo -w @medireserva/mensajes >/dev/null && npx playwright test ${PW_ARGS:-}"]
+    volumes:
+      - ..:/repo
+      - e2e-node-modules:/repo/node_modules
+    networks: [medireserva]
+
+volumes:
+  e2e-node-modules:

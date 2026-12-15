@@ -54,7 +54,8 @@ export const DEFINICIONES: DefParametro[] = [
   d('PAR-21suspension', 'Días de suspensión', 'días', 30, 1, 90),
   d('PAR-22a', 'Fallos antes del CAPTCHA', 'intentos', 3, 3, 10),
   d('PAR-22b', 'Reinicio del contador de fallos', 'minutos', 15, 5, 60),
-  d('PAR-22c', 'Fallo que dispara la alerta', 'intentos', 5, 3, 20),
+  // Rango HU: 3 a 20 "y nunca menos que (a)"; por debajo de (a) responde V-06 (ejemplo de la HU-2.5 con alerta = 2)
+  d('PAR-22c', 'Fallo que dispara la alerta', 'intentos', 5, 1, 20),
   d('PAR-23paciente', 'Inactividad de sesión del paciente', 'minutos', 30, 5, 60),
   d('PAR-23interno', 'Inactividad de sesión del personal', 'minutos', 15, 5, 60),
   d('PAR-24', 'Vigencia del enlace de recuperación', 'minutos', 30, 10, 60),
