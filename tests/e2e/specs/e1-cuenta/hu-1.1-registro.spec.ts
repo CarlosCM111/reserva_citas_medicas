@@ -99,6 +99,8 @@ test.describe('HU-1.1 Registro de paciente', { tag: ['@HU-1.1', '@inc1'] }, () =
     await qa.reloj('2026-12-15T09:59:59');
     await page.goto(e1);
     await expect(page.getByRole('heading', { name: 'Verifica tu celular' })).toBeVisible();
+    await expect(page.getByTestId('celular-actual')).toBeVisible();
+    await page.goto('about:blank');
     await page.context().clearCookies();
     await qa.reloj('2026-12-15T10:01:00');
     await page.goto(e2);

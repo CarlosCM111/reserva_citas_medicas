@@ -183,7 +183,7 @@ export class SesionesController {
       return crearSesion(c, u.id, true, ipDe(req));
     });
     ponerCookie(res, token);
-    return { paso: 'listo', siguiente: u.rol === 'medico' ? '/agenda' : '/admin', token };
+    return { paso: 'listo', siguiente: u.rol === 'medico' || u.rol === 'recepcionista' ? '/agenda' : '/admin', token };
   }
 
   @Delete('sesion')

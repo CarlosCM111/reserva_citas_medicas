@@ -68,9 +68,15 @@ export async function mensajes(canal: 'sms' | 'voz', numero?: string): Promise<{
   return (await fetch(`${SIM}/control/${canal}/mensajes${numero ? `?numero=${encodeURIComponent(numero)}` : ''}`)).json();
 }
 
-export async function correos(para: string): Promise<{ Subject: string; Text: string }[]> {
+/** Correos de una dirección (más antiguo primero). Espera hasta 5 s a que Mailpit indexe al menos `minimo`. */
+export async function correos(para: string, minimo = 1): Promise<{ Subject: string; Text: string }[]> {
   await qa.procesar();
-  const j = (await (await fetch(`${MAILPIT}/api/v1/search?query=${encodeURIComponent(`to:"${para}"`)}`)).json()) as { messages: { ID: string; Subject: string }[] };
+  let j: { messages: { ID: string; Subject: string }[] } = { messages: [] };
+  for (let i = 0; i < 25; i++) {
+    j = (await (await fetch(`${MAILPIT}/api/v1/search?query=${encodeURIComponent(`to:"${para}"`)}`)).json()) as typeof j;
+    if ((j.messages?.length ?? 0) >= minimo) break;
+    await new Promise((r) => setTimeout(r, 200));
+  }
   const out = [];
   for (const m of j.messages ?? []) {
     const d = (await (await fetch(`${MAILPIT}/api/v1/message/${m.ID}`)).json()) as { Text: string };
@@ -103,6 +109,8 @@ export async function iniciarSesion(page: Page, correo: string, clave = CLAVES[c
     await campo.fill(await qa.totp(correo));
     await page.getByRole('button', { name: 'Verificar código' }).click();
   }
+  // Espera a que la sesión quede creada (cookie) y la página salga del login
+  await page.waitForURL((u) => !u.pathname.startsWith('/login'));
 }
 
 export const test = base.extend<{ entorno: void; evidencia: void }>({

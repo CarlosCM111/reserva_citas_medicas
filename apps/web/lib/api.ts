@@ -1,4 +1,5 @@
 'use client';
+import { useEffect, useState } from 'react';
 /** Cliente del navegador: todas las llamadas pasan por /api (proxy de la misma origen). */
 export interface Resp<T = any> {
   ok: boolean;
@@ -39,4 +40,11 @@ export function parametro(nombre: string): string | null {
 export function irALogin() {
   const volver = window.location.pathname + window.location.search;
   window.location.assign(`/login?volver=${encodeURIComponent(volver)}`);
+}
+
+/** true cuando React ya hidrató la página: los formularios se habilitan en ese momento para no perder lo escrito. */
+export function useHidratado() {
+  const [h, setH] = useState(false);
+  useEffect(() => setH(true), []);
+  return h;
 }

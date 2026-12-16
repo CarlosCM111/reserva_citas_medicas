@@ -1,12 +1,13 @@
 'use client';
 import { useState } from 'react';
 import { T } from '@medireserva/mensajes';
-import { api } from '@/lib/api';
+import { api, useHidratado } from '@/lib/api';
 import { Aviso, Campo } from '@/componentes/ui';
 
 const VACIO = { tipoDocumento: 'CC', documento: '', nombres: '', apellidos: '', nacimiento: '', correo: '', celular: '', clave: '' };
 
 export default function Registro() {
+  const hidratado = useHidratado();
   const [d, setD] = useState(VACIO);
   const [acepta, setAcepta] = useState(false);
   const [errores, setErrores] = useState<Record<string, string>>({});
@@ -41,6 +42,7 @@ export default function Registro() {
       <h1>Crear cuenta</h1>
       <Aviso>{mensaje && !Object.keys(errores).length ? mensaje : ''}</Aviso>
       <form onSubmit={enviar} noValidate>
+        <fieldset className="sin-borde" disabled={!hidratado}>
         <div className="campo">
           <label htmlFor="tipoDocumento">Tipo de documento</label>
           <select id="tipoDocumento" value={d.tipoDocumento} onChange={(e) => cambiar('tipoDocumento')(e.target.value)} aria-describedby={errores.tipoDocumento ? 'tipoDocumento-error' : undefined}>
@@ -74,6 +76,7 @@ export default function Registro() {
             Crear cuenta
           </button>
         </div>
+        </fieldset>
       </form>
     </>
   );

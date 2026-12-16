@@ -41,7 +41,7 @@ export class MfaController {
       await c.query('UPDATE sesion SET mfa_ok = true WHERE id = $1', [s.sesionId]);
       await auditar(actor(s), { accion: 'Configuración de MFA', entidad: 'usuario', entidadId: s.usuarioId, resultado: RESULTADO.exito }, c);
     });
-    return { mensaje: 'Verificación en dos pasos activada', siguiente: s.rol === 'medico' ? '/agenda' : '/admin' };
+    return { mensaje: 'Verificación en dos pasos activada', siguiente: s.rol === 'medico' || s.rol === 'recepcionista' ? '/agenda' : '/admin' };
   }
 
   /** Enlace de configuración tras un reinicio aprobado (vigente 24 h). */

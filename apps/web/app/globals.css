@@ -36,3 +36,4 @@ th, td { text-align: left; padding: 0.4rem; border-bottom: 1px solid #d0d7de; }
 .fila > .campo { flex: 1 1 8rem; }
 .secreto { font-family: ui-monospace, monospace; word-break: break-all; }
 @media (min-width: 640px) { .dias { grid-template-columns: 1fr 1fr; } }
+.sin-borde { border: 0; padding: 0; margin: 0; min-width: 0; }

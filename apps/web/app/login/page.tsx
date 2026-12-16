@@ -1,10 +1,11 @@
 'use client';
 import { useState } from 'react';
 import { T, msg } from '@medireserva/mensajes';
-import { api, parametro } from '@/lib/api';
+import { api, parametro, useHidratado } from '@/lib/api';
 import { Aviso, Campo, Captcha } from '@/componentes/ui';
 
 export default function Login() {
+  const hidratado = useHidratado();
   const [correo, setCorreo] = useState('');
   const [clave, setClave] = useState('');
   const [captcha, setCaptcha] = useState<string | null>(null);
@@ -59,8 +60,10 @@ export default function Login() {
         <h1>Verificación en dos pasos</h1>
         <Aviso>{error}</Aviso>
         <form onSubmit={verificarTotp}>
+        <fieldset className="sin-borde" disabled={!hidratado}>
           <Campo id="totp" etiqueta="Código de tu aplicación de autenticación" valor={totp} onCambio={setTotp} inputMode="numeric" autoComplete="one-time-code" />
           <button type="submit">Verificar código</button>
+          </fieldset>
         </form>
       </>
     );
@@ -78,12 +81,14 @@ export default function Login() {
         </p>
       )}
       <form onSubmit={ingresar}>
+        <fieldset className="sin-borde" disabled={!hidratado}>
         <Campo id="correo" etiqueta="Correo electrónico" tipo="email" valor={correo} onCambio={setCorreo} autoComplete="username" inputMode="email" />
         <Campo id="clave" etiqueta="Contraseña" tipo="password" valor={clave} onCambio={setClave} autoComplete="current-password" />
         {pedirCaptcha && <Captcha resuelto={!!captcha} onResolver={setCaptcha} />}
         <div className="acciones">
           <button type="submit">Ingresar</button>
         </div>
+        </fieldset>
       </form>
       <p>
         <a href="/recuperar">¿Olvidaste tu contraseña?</a> · <a href="/registro">Crear cuenta</a>
