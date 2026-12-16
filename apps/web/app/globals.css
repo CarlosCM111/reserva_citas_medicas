@@ -31,6 +31,7 @@ fieldset { border: 1px solid #c2c8cf; border-radius: 6px; margin: 0 0 0.85rem; p
 legend { font-weight: 600; }
 table { width: 100%; border-collapse: collapse; }
 th, td { text-align: left; padding: 0.4rem; border-bottom: 1px solid #d0d7de; }
+.tabla-desplazable { overflow-x: auto; max-width: 100%; }
 .dias { display: grid; grid-template-columns: 1fr; gap: 0.5rem; }
 .fila { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: end; }
 .fila > .campo { flex: 1 1 8rem; }

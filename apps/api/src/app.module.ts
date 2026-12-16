@@ -14,6 +14,7 @@ import { RecuperacionController } from './identidad/recuperacion';
 import { MfaController } from './identidad/mfa';
 import { UsuariosController } from './identidad/usuarios';
 import { PreferenciasController } from './identidad/preferencias';
+import { ArcoController } from './identidad/arco';
 import { CatalogoController } from './catalogo/catalogo';
 import { ParametrosController } from './parametros/parametros';
 import { AgendaController } from './agenda/agenda';
@@ -49,6 +50,7 @@ function moduloQa(): Type[] {
     MfaController,
     UsuariosController,
     PreferenciasController,
+    ArcoController,
     CatalogoController,
     ParametrosController,
     AgendaController,

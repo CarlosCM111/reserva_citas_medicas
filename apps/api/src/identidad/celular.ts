@@ -127,6 +127,8 @@ export class CelularController {
     if (b?.celular !== undefined) {
       const n = normalizarCelular(String(b.celular));
       if (!n) throw err.dato(T.celularInvalido, 'CELULAR_INVALIDO');
+      // HU-1.6 (S-110): el mismo número en otro formato no envía código ni consume PAR-32
+      if (n === numero && u!.estado_celular === 'verificado') throw err.dato(msg('MSG-30'), 'MISMO_NUMERO');
       if (n !== numero && u!.estado_celular !== 'verificado') {
         await pool.query('UPDATE usuario SET celular_e164 = $2 WHERE id = $1', [s.usuarioId, n]);
         await pool.query('UPDATE codigo_celular SET invalidado_en = $2 WHERE usuario_id = $1 AND usado_en IS NULL AND invalidado_en IS NULL', [s.usuarioId, reloj.now()]);
@@ -205,7 +207,8 @@ export class CelularController {
       const antes = await uno<{ celular_e164: string; estado_celular: string }>(c, 'SELECT celular_e164, estado_celular FROM usuario WHERE id = $1 FOR UPDATE', [s.usuarioId]);
       await c.query('UPDATE codigo_celular SET usado_en = $2 WHERE id = $1', [c0.id, ahora]);
       await c.query(`UPDATE usuario SET estado_celular = 'verificado', celular_e164 = $2 WHERE id = $1`, [s.usuarioId, c0.numero]);
-      await auditar(actor(s), { accion: 'Verificación de celular', entidad: 'usuario', entidadId: s.usuarioId, antes, despues: { celular_e164: c0.numero, estado_celular: 'verificado' }, resultado: RESULTADO.exito }, c);
+      const cambio = antes?.estado_celular === 'verificado' && antes.celular_e164 !== c0.numero;
+      await auditar(actor(s), { accion: cambio ? 'Cambio de celular' : 'Verificación de celular', entidad: 'usuario', entidadId: s.usuarioId, antes, despues: { celular_e164: c0.numero, estado_celular: 'verificado' }, resultado: RESULTADO.exito }, c);
     });
     return { verificado: true, estadoCuenta: 'Activa', siguiente: '/mis-citas', celular: formatoCelular(c0.numero) };
   }

@@ -40,8 +40,12 @@ export default function Horario() {
   const medico = useMemo(() => cat?.medicos.find((m) => m.id === medicoId), [cat, medicoId]);
   useEffect(() => {
     if (medico && !combo && medico.combinaciones.length) {
-      const c = medico.combinaciones[0];
-      setCombo(`${c.sedeId}|${c.especialidadId}`);
+      // Por defecto, la combinación que ya tiene plantilla (si no, la primera)
+      api.get<Plantilla[]>(`/agenda/${medico.id}/plantillas`).then((r) => {
+        const p = r.ok ? r.body.find((x) => medico.combinaciones.some((c) => c.sedeId === x.sede_id && c.especialidadId === x.especialidad_id)) : undefined;
+        const c = medico.combinaciones[0];
+        setCombo(p ? `${p.sede_id}|${p.especialidad_id}` : `${c.sedeId}|${c.especialidadId}`);
+      });
     }
   }, [medico, combo]);
 

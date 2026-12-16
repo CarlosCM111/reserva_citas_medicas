@@ -227,7 +227,7 @@ export class CalendarioController {
       );
       if (imp) await aplicarImpacto(c, imp, ahora, { origen: 'bloqueo de agenda', referencia: id });
       await encolar(c, 'busqueda.invalidar', {});
-      await auditar(actor(s), { accion: 'Bloqueo de agenda', entidad: 'bloqueo', entidadId: id, sedeId, despues: { inicio: r.inicio, fin: r.fin, turnos: u.rowCount, ...(imp ? resumenImpacto(imp) : {}) }, resultado: RESULTADO.exito }, c);
+      await auditar(actor(s), { accion: 'Bloqueo de agenda', entidad: 'bloqueo', entidadId: id, sedeId, despues: { inicio: r.inicio, fin: r.fin, turnos: u.rowCount, motivo, ...(imp ? resumenImpacto(imp) : {}) }, resultado: RESULTADO.exito }, c);
       return { id, mensaje: T.bloqueoGuardado, turnosBloqueados: u.rowCount, motivo, ...(imp ? resumenImpacto(imp) : {}) };
     });
   }

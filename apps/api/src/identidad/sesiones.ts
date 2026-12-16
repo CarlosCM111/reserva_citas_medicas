@@ -3,6 +3,7 @@
  * El contador de fallos se lleva por el correo digitado normalizado, exista o no la cuenta.
  * La cuenta nunca se bloquea; desde el 4.º intento se exige CAPTCHA (400, MSG-03).
  */
+import { fechaTexto, suspensionVigente } from '../reservas/inasistencias';
 import { Body, Controller, Delete, Get, HttpCode, Post, Req, Res } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { hash, verify } from '@node-rs/argon2';
@@ -209,8 +210,11 @@ export class SesionesController {
       'SELECT nombres, apellidos, correo, celular_e164, estado_celular, correo_verificado, whatsapp_activo, mfa_activa FROM usuario WHERE id = $1',
       [s.usuarioId],
     );
+    // HU-7.2: "Suspendida hasta el ..." en el perfil del paciente
+    const suspendida = s.rol === 'paciente' ? await suspensionVigente(pool, s.usuarioId, reloj.now()) : null;
     return {
       id: s.usuarioId,
+      suspendidaHasta: suspendida ? fechaTexto(suspendida) : null,
       rol: s.rol,
       mfaOk: s.mfaOk,
       sedes: s.sedes,
@@ -220,7 +224,9 @@ export class SesionesController {
       correo: u!.correo,
       celular: u!.celular_e164 ? formatoCelular(u!.celular_e164) : null,
       estadoCelular: u!.estado_celular,
-      estadoCuenta: !u!.correo_verificado ? T.pendienteVerificacion : u!.estado_celular === 'pendiente' ? T.pendienteVerificacion : 'Activa',
+      estadoCuenta: suspendida
+        ? T.suspendidaHasta(fechaTexto(suspendida))
+        : !u!.correo_verificado ? T.pendienteVerificacion : u!.estado_celular === 'pendiente' ? T.pendienteVerificacion : 'Activa',
       whatsapp: u!.whatsapp_activo,
       mfaActiva: u!.mfa_activa,
     };

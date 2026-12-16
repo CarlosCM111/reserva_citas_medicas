@@ -45,11 +45,13 @@ test.describe('HU-3.1 Plantilla de horario', { tag: ['@HU-3.1', '@inc1'] }, () =
     }
     await iniciarSesion(page, 'dr.nunez@clinica.com');
     await page.goto('/agenda/horario');
+    await expect(page.getByRole('checkbox', { name: 'Lunes' })).toBeChecked();
     await expect(page.getByLabel('Fin del lunes')).toHaveValue('12:00');
     const ctx = await browser.newContext();
     const adm = await ctx.newPage();
     await iniciarSesion(adm, 'laura@clinica.com');
     await adm.goto(`/agenda/horario?medico=${m.id}`);
+    await expect(adm.getByRole('checkbox', { name: 'Lunes' })).toBeChecked();
     await expect(adm.getByLabel('Fin del lunes')).toHaveValue('12:00');
     await adm.getByLabel('Fin del lunes').fill('13:00');
     await adm.getByRole('button', { name: 'Guardar horario' }).click();

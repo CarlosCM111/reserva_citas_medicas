@@ -324,6 +324,27 @@ export const T = {
   asistenciaCitaNoActiva: 'Solo se registra la asistencia de citas confirmadas',
   cancelarClinicaPlazo: 'El plazo para cancelar por la clínica terminó',
   cancelarClinicaAsistencia: 'Solo se pueden cancelar citas sin asistencia registrada',
+  // HU-1.6 Derechos del titular
+  pagoVerificacionSupresion: 'Tienes un pago en verificación. Podrás eliminar tu cuenta cuando se resuelva',
+  devolucionEnCursoSupresion: (m: string) => `Tienes una devolución en curso de ${m}. Podrás eliminar tu cuenta cuando termine`,
+  devolucionFallidaSupresion: 'Tienes una devolución pendiente de gestión. Te contactaremos antes de eliminar tu cuenta',
+  copiaSolicitada: (fecha: string) => `Recibirás en tu correo un enlace a tus datos en PDF y JSON a más tardar el ${fecha}`,
+  asuntoCopiaDatos: 'Copia de tus datos personales',
+  copiaLista: 'Tus datos personales están listos. Descárgalos en PDF y JSON desde Mi cuenta:',
+  cuentaEliminada: 'Tu cuenta fue eliminada y tus datos personales fueron anonimizados. Los registros de pagos y auditoría se conservan bloqueados por obligación legal',
+  asuntoCuentaEliminada: 'Tu cuenta fue eliminada',
+  // HU-7.2 Política de inasistencias
+  asuntoSuspension: 'Tu reserva en línea fue suspendida',
+  suspensionAviso: (fecha: string) =>
+    `Por inasistencias repetidas, tu reserva en línea está suspendida hasta el ${fecha}. Tus citas confirmadas se mantienen`,
+  suspensionExtendida: (fecha: string) => `Por una nueva inasistencia, tu reserva en línea está suspendida hasta el ${fecha}`,
+  suspensionLevantada: 'Ya puedes volver a reservar en línea',
+  suspendidaHasta: (fecha: string) => `Suspendida hasta el ${fecha}`,
+  sinSuspension: 'El paciente no tiene una suspensión activa',
+  // HU-9.2 Consulta y exportación de auditoría
+  rangoAuditoria: 'El rango máximo es de 90 días',
+  notaCsv:
+    'Nota: toda celda de texto cuyo primer carácter distinto de espacio sea =, +, -, @, tabulación, retorno de carro o salto de línea lleva un apóstrofo inicial para que la hoja de cálculo la trate como texto. Las columnas numéricas se exportan como números.',
   // Transversales
   noAutorizado: 'No tienes permiso para realizar esta acción',
   metodoNoPermitido: 'Método no permitido',

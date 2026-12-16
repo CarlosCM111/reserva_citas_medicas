@@ -11,8 +11,9 @@ import { EpsController } from './eps';
 import { CambiosController } from './cambios';
 import { NotificacionesController } from './notificaciones';
 import { AtencionController } from './atencion';
+import { InasistenciasController } from './inasistencias';
 
 @Module({
-  controllers: [BusquedaController, RetencionesController, PagosController, ReembolsosController, CalendarioController, CitasController, EpsController, CambiosController, NotificacionesController, AfectadasController, AtencionController],
+  controllers: [BusquedaController, RetencionesController, PagosController, ReembolsosController, CalendarioController, CitasController, EpsController, CambiosController, NotificacionesController, AfectadasController, AtencionController, InasistenciasController],
 })
 export class ReservasModule {}

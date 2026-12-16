@@ -71,6 +71,7 @@ export default function AgendaDia() {
           {agenda.citas.length === 0 ? (
             <p>No hay citas para hoy.</p>
           ) : (
+            <div className="tabla-desplazable">
             <table>
               <caption className="ayuda">Citas del día</caption>
               <thead>
@@ -113,6 +114,7 @@ export default function AgendaDia() {
                 ))}
               </tbody>
             </table>
+            </div>
           )}
         </>
       )}

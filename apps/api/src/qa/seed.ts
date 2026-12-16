@@ -39,7 +39,7 @@ const TABLAS = [
 ];
 
 /** Tablas que agregan los incrementos siguientes (se vacían si existen). */
-export const TABLAS_EXTRA: string[] = ['reporte_sin_registrar', 'anulacion_eps', 'convenio_eps', 'eps', 'conciliacion', 'notificacion', 'reembolso', 'evento_pasarela', 'pago', 'cita', 'retencion', 'suspension', 'bloqueo', 'cierre_sede'];
+export const TABLAS_EXTRA: string[] = ['solicitud_arco', 'reporte_sin_registrar', 'anulacion_eps', 'convenio_eps', 'eps', 'conciliacion', 'notificacion', 'reembolso', 'evento_pasarela', 'pago', 'cita', 'retencion', 'suspension', 'bloqueo', 'cierre_sede'];
 
 export async function sembrar(): Promise<{ reloj: string }> {
   const db = adminPool();

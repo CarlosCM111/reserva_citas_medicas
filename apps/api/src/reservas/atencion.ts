@@ -19,6 +19,7 @@ import { actor, denegar, exigirRol, SesionActiva } from '../infra/sesion';
 import { esUuid, uuid7 } from '../infra/util';
 import { encolar, registrarManejador } from '../infra/trabajos';
 import { cancelarPorClinica } from './afectadas';
+import { recalcularSuspension } from './inasistencias';
 
 const ZONA = 'America/Bogota';
 const RESULTADOS = ['Atendida', 'No asistió'] as const;
@@ -112,6 +113,8 @@ export class AtencionController {
         s.usuarioId,
         motivo || null,
       ]);
+      // HU-7.2: la suspensión se recalcula en la misma transacción (EC-V3-11), contando por la fecha de la cita
+      if (resultado === 'No asistió' || f.estado === 'No asistió') await recalcularSuspension(c, f.paciente_id, ahora);
       await auditar(actor(s), {
         accion: correccion ? 'Corrección de asistencia' : 'Registro de asistencia',
         entidad: 'cita',

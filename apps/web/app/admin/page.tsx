@@ -29,6 +29,12 @@ export default function Admin() {
           <li>
             <a href="/admin/calendario">Tarifas, festivos y cierres</a>
           </li>
+          <li>
+            <a href="/admin/auditoria">Auditoría</a>
+          </li>
+          <li>
+            <a href="/admin/suspensiones">Suspensiones por inasistencias</a>
+          </li>
           {yo.rol === 'admin_general' && (
             <li>
               <a href="/admin/reembolsos">Reembolsos pendientes de gestión manual</a>

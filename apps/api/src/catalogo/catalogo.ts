@@ -23,7 +23,7 @@ export class CatalogoController {
     const medicos = await q(
       pool,
       `SELECT m.id, m.nombre, m.activo, m.usuario_id AS "usuarioId",
-              COALESCE(json_agg(json_build_object('especialidadId', mes.especialidad_id, 'sedeId', mes.sede_id)) FILTER (WHERE mes.medico_id IS NOT NULL), '[]') AS combinaciones
+              COALESCE(json_agg(json_build_object('especialidadId', mes.especialidad_id, 'sedeId', mes.sede_id) ORDER BY mes.sede_id, mes.especialidad_id) FILTER (WHERE mes.medico_id IS NOT NULL), '[]') AS combinaciones
        FROM medico m LEFT JOIN medico_especialidad_sede mes ON mes.medico_id = m.id
        GROUP BY m.id ORDER BY m.nombre COLLATE es_icu`,
     );
