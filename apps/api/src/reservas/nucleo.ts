@@ -72,7 +72,7 @@ export function ciudadZona(zona: string): string {
  */
 export function textoCancelacion(inicio: Date, par10Horas: number, zona: string, par11 = 100, ahora: Date = reloj.now()): string {
   const limite = new Date(inicio.getTime() - par10Horas * 3600_000);
-  if (limite.getTime() <= ahora.getTime()) return T.cancelacionGratuitaVencida(formatoFecha(limite, zona), formatoHora(limite, zona), Math.max(0, 100 - par11));
+  if (limite.getTime() < ahora.getTime()) return T.cancelacionGratuitaVencida(formatoFecha(limite, zona), formatoHora(limite, zona), Math.max(0, 100 - par11));
   return T.cancelacionGratuita(formatoFecha(limite, zona), formatoHora(limite, zona));
 }
 

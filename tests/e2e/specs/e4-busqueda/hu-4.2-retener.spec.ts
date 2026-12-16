@@ -55,7 +55,7 @@ test.describe('HU-4.2 Retener el turno mientras se paga', { tag: ['@HU-4.2', '@i
     expect((await sql(`SELECT estado FROM retencion`))[0].estado).toBe('activa');
   });
 
-  test('REG-4.2-01 Una búsqueda nueva quita el aviso del turno que no se pudo apartar', { tag: ['@REG-4.2-01', '@P2'] }, async ({ page, context }) => {
+  test('TC-4.2-20 Una búsqueda nueva quita el aviso del turno que no se pudo apartar (REG-4.2-01)', { tag: ['@TC-4.2-20', '@REG-4.2-01', '@P1'] }, async ({ page, context }) => {
     await crearTurnos('Núñez', 'Sede Norte', 'Medicina general', ['2026-12-18T15:00']);
     await iniciarSesion(page, 'ana@correo.com');
     await elegir(page, '09:00');
