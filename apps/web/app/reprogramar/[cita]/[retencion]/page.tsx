@@ -13,6 +13,7 @@ interface Datos {
 }
 interface Hecho {
   codigo: string;
+  correo?: { texto: string; enlace: string | null; textoEnlace: string } | null;
   etiqueta: string | null;
   mensaje: string;
   fecha: string;
@@ -72,6 +73,19 @@ export default function Reprogramar({ params }: { params: Promise<{ cita: string
           <p>
             Nueva fecha: {hecho.fecha} a las {hecho.hora} con {hecho.medico}
           </p>
+          {hecho?.correo && (
+            <p data-testid="aviso-correo">
+              {hecho.correo.texto}
+              {hecho.correo.enlace && (
+                <>
+                  {' · '}
+                  <a href={hecho.correo.enlace} target="_blank" rel="noopener noreferrer">
+                    {hecho.correo.textoEnlace}
+                  </a>
+                </>
+              )}
+            </p>
+          )}
           <a href="/mis-citas">Ver mis citas</a>
         </div>
       </>

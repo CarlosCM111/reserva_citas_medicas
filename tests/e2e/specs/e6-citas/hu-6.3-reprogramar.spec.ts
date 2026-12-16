@@ -22,6 +22,7 @@ test.describe('HU-6.3 Reprogramar mi cita', { tag: ['@HU-6.3', '@inc3'] }, () =>
     await reprogramar(page, c.codigo);
     await expect(page.getByRole('heading', { name: 'Cita reprogramada' })).toBeVisible();
     await expect(page.getByTestId('codigo')).toHaveText('MR-2026-000123');
+    await expect(page.getByTestId('aviso-correo')).toContainText('a***@correo.com');
     await expect(page.getByRole('status')).toContainText('Nueva fecha: 21/12/2026 a las 11:00 con Dra. Lucía Peña');
     expect(await estadoTurno(original)).toBe('Libre');
     expect(await estadoTurno(nuevo)).toBe('Ocupado');

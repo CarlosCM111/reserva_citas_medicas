@@ -30,6 +30,8 @@ test.describe('HU-5.2 y HU-5.4 Pagar con tarjeta y fallos de la pasarela', { tag
     await pagarEnPantalla(page, TARJETA.aprobada);
     await expect(page.getByRole('heading', { name: 'Cita confirmada' })).toBeVisible();
     await expect(page.getByTestId('codigo')).toHaveText('MR-2026-000123');
+    await expect(page.getByTestId('aviso-correo')).toContainText('Te enviamos el detalle de la cita a a***@correo.com');
+    await expect(page.getByRole('link', { name: 'Abrir mi correo' })).toHaveAttribute('href', /^http/);
     const [p] = await sql(`SELECT estado, monto, ultimos4, franquicia, token FROM pago`);
     expect(p).toMatchObject({ estado: 'Aprobado', monto: 85000, ultimos4: '1111', franquicia: 'VISA', token: null });
     expect(await estadoTurno(turno)).toBe('Ocupado');

@@ -15,6 +15,7 @@ x-entorno-app: &entorno-app
   SMTP_PORT: "1025"
   MAILPIT_URL: http://mailpit:8025
   WEB_URL: ${WEB_URL:-http://localhost:3100}
+  BANDEJA_CORREO_URL: http://localhost:8026
   ENTORNO: qa
   MODO: qa
 

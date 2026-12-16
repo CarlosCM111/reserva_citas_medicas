@@ -9,6 +9,8 @@ export const config = {
   smtpHost: process.env.SMTP_HOST ?? 'localhost',
   smtpPort: Number(process.env.SMTP_PORT ?? 1025),
   webUrl: process.env.WEB_URL ?? 'http://localhost:3000',
+  /** Enlace opcional a la bandeja de correo que se ofrece tras confirmar (en local, Mailpit). Vacío = sin enlace. */
+  bandejaCorreoUrl: process.env.BANDEJA_CORREO_URL ?? '',
   entorno: process.env.ENTORNO ?? 'qa',
   zonaPorDefecto: 'America/Bogota',
   versionPolitica: process.env.VERSION_POLITICA ?? '2026-12',

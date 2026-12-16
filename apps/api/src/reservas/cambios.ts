@@ -18,7 +18,7 @@ import { esUuid, uuid7 } from '../infra/util';
 import { encolar, registrarManejador } from '../infra/trabajos';
 import { redis } from '../infra/redis';
 import { eps } from '../infra/eps';
-import { mensajeRegla, pagoEnVerificacionVigente, tarifaVigente, validarPaciente } from './nucleo';
+import { avisoCorreo, mensajeRegla, pagoEnVerificacionVigente, tarifaVigente, validarPaciente } from './nucleo';
 import { anularAutorizacionEps, CitaCambio, cuando, pagoAprobado, soltarTurno, SQL_CITA } from './base-cita';
 import { calcularCopago, convenioPara } from './cobertura';
 import { iniciarReembolso } from './reembolsos';
@@ -286,6 +286,7 @@ export class CambiosController {
           hora: formatoHora(h.inicio, h.zona),
           medico: h.medico,
           reprogramaciones: h.reprogramaciones,
+          correo: await avisoCorreo(c, h.paciente_id),
         };
       });
     } catch (e) {

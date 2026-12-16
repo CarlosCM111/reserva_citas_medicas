@@ -36,7 +36,7 @@ interface Resumen {
   puedeCancelar: boolean;
   avisoProcesando: string | null;
   pago: { id: string; estado: string; mensaje: string | null; ultimos4: string | null } | null;
-  cita: { id: string; codigo: string; estado: string } | null;
+  cita: { id: string; codigo: string; estado: string; correo?: { texto: string; enlace: string | null; textoEnlace: string } | null } | null;
 }
 
 const mmss = (s: number) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
@@ -203,6 +203,19 @@ export default function Reserva({ params }: { params: Promise<{ id: string }> })
           <p>
             Código de la cita: <strong data-testid="codigo">{r.cita!.codigo}</strong>
           </p>
+          {r.cita!?.correo && (
+            <p data-testid="aviso-correo">
+              {r.cita!.correo.texto}
+              {r.cita!.correo.enlace && (
+                <>
+                  {' · '}
+                  <a href={r.cita!.correo.enlace} target="_blank" rel="noopener noreferrer">
+                    {r.cita!.correo.textoEnlace}
+                  </a>
+                </>
+              )}
+            </p>
+          )}
           <a href="/mis-citas">Ver mis citas</a>
         </div>
       )}

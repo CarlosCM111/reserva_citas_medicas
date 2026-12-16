@@ -10,6 +10,7 @@ import { parametrosVigentes } from '../infra/parametros';
 import { encolar } from '../infra/trabajos';
 import { uuid7 } from '../infra/util';
 import { reloj } from '../infra/reloj';
+import { config } from '../config';
 import { programarRecordatorios } from './notificaciones';
 
 export interface TurnoDetalle {
@@ -73,6 +74,19 @@ export function textoCancelacion(inicio: Date, par10Horas: number, zona: string,
   const limite = new Date(inicio.getTime() - par10Horas * 3600_000);
   if (limite.getTime() <= ahora.getTime()) return T.cancelacionGratuitaVencida(formatoFecha(limite, zona), formatoHora(limite, zona), Math.max(0, 100 - par11));
   return T.cancelacionGratuita(formatoFecha(limite, zona), formatoHora(limite, zona));
+}
+
+/** "a***@correo.com": el correo se muestra enmascarado (no se exponen datos personales completos). */
+export function enmascararCorreo(correo: string): string {
+  const [u, d] = correo.split('@');
+  return d ? `${u.slice(0, 1)}***@${d}` : '***';
+}
+
+/** Aviso tras confirmar o reprogramar: a qué correo se envió el detalle y, si está configurado, el enlace a la bandeja. */
+export async function avisoCorreo(db: Db, usuarioId: string): Promise<{ texto: string; enlace: string | null; textoEnlace: string } | null> {
+  const u = await uno<{ correo: string | null }>(db, 'SELECT correo FROM usuario WHERE id = $1', [usuarioId]);
+  if (!u?.correo) return null;
+  return { texto: T.detalleEnviado(enmascararCorreo(u.correo)), enlace: config.bandejaCorreoUrl || null, textoEnlace: T.abrirCorreo };
 }
 
 export type ReglaPaciente =

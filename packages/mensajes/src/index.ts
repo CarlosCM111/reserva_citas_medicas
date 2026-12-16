@@ -195,6 +195,8 @@ export const T = {
   pagoFallidoLiberado: 'No pudimos procesar tu pago. El turno se liberó',
   bancoNoConfirmo: 'Tu banco no confirmó el pago a tiempo. No se hizo ningún cobro',
   citaConfirmada: 'Tu cita quedó confirmada',
+  detalleEnviado: (correo: string) => `Te enviamos el detalle de la cita a ${correo}`,
+  abrirCorreo: 'Abrir mi correo',
   // HU-5.4
   sinRespuestaBanco: (min: number) =>
     `No recibimos respuesta del banco. Si se realizó un cobro, te confirmaremos la cita o te devolveremos el dinero automáticamente. Mientras lo verificamos no podrás reservar otro turno (máximo ${min} minutos)`,

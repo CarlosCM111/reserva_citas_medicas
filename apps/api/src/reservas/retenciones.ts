@@ -23,6 +23,7 @@ import {
   mensajeRegla,
   pagoEnVerificacionVigente,
   textoCancelacion,
+  avisoCorreo,
   tarifaVigente,
   turnoCerrado,
   turnoDetalle,
@@ -148,7 +149,7 @@ async function resumen(db: Db, r: Retencion, ahora: Date) {
     puedeCancelar: r.estado === 'activa' && !vuelo,
     avisoProcesando: vuelo ? T.procesandoPago : null,
     pago: ultimo ? { id: ultimo.id, estado: ultimo.estado, mensaje: ultimo.mensaje, ultimos4: ultimo.ultimos4 } : null,
-    cita: cita ?? null,
+    cita: cita ? { ...cita, correo: cita.estado === 'Confirmada' ? await avisoCorreo(db, r.paciente_id) : null } : null,
   };
 }
 
