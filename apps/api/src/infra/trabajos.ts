@@ -30,6 +30,20 @@ export async function encolar(
   );
 }
 
+/**
+ * Reintentos por tipo: el correo y WhatsApp se reintentan a 1, 5 y 15 min del primer envío (AC-8.1-05, PAR-25);
+ * el resto, cada minuto hasta 5 intentos.
+ */
+const ESPERAS_MIN: Record<string, number[]> = { 'correo.enviar': [1, 5, 15], 'whatsapp.enviar': [1, 5, 15] };
+
+export function siguienteIntento(tipo: string, intentos: number, programado: Date, ahora: Date): Date | null {
+  const esperas = ESPERAS_MIN[tipo];
+  if (!esperas) return intentos >= 5 ? null : new Date(ahora.getTime() + 60_000);
+  if (intentos > esperas.length) return null;
+  const base = programado.getTime() - (intentos > 1 ? esperas[intentos - 2] : 0) * 60_000;
+  return new Date(base + esperas[intentos - 1] * 60_000);
+}
+
 let procesando = false;
 
 /** Ejecuta los trabajos vencidos según el reloj, en orden de vencimiento. Devuelve cuántos ejecutó. */
@@ -63,10 +77,10 @@ export async function procesarVencidos(limite = 500): Promise<number> {
           await c.query(`UPDATE trabajo SET estado='hecho', intentos=intentos+1, terminado_en=now() WHERE id=$1`, [t.id]);
         } catch (e) {
           const intentos = t.intentos + 1;
-          const final = intentos >= 5;
+          const prox = siguienteIntento(t.tipo, intentos, t.ejecutar_en, ahora);
           await c.query(
             `UPDATE trabajo SET intentos=$2, ultimo_error=$3, estado=$4, ejecutar_en=$5 WHERE id=$1`,
-            [t.id, intentos, String((e as Error).message ?? e), final ? 'fallido' : 'pendiente', new Date(ahora.getTime() + 60_000)],
+            [t.id, intentos, String((e as Error).message ?? e), prox ? 'pendiente' : 'fallido', prox ?? t.ejecutar_en],
           );
           log.warn('trabajo_fallido', { id: t.id, tipo: t.tipo, intentos, error: String((e as Error).message) });
         }

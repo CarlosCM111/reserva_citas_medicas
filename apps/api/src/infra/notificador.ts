@@ -3,7 +3,8 @@
  * Los envíos se encolan como trabajos (outbox) para igualar tiempos y no perder efectos.
  */
 import nodemailer from 'nodemailer';
-import { config } from '../config';
+import { config, esQa } from '../config';
+import { redis } from './redis';
 import { Db } from './db';
 import { encolar, registrarManejador } from './trabajos';
 
@@ -22,12 +23,18 @@ export interface Correo {
   adjuntos?: { nombre: string; contenidoBase64: string; tipo: string }[];
 }
 
+/** QA: POST /qa/fallo {punto: 'correo'} simula el servidor de correo respondiendo 503 (TC-8.1-06, TC-8.3-02). */
+async function correoCaidoQa() {
+  if (esQa() && (await redis.get('qa:fallo:correo'))) throw new Error('Servidor de correo respondió 503');
+}
+
 export async function encolarCorreo(db: Db, correo: Correo) {
   await encolar(db, 'correo.enviar', correo);
 }
 
 /** Envío inmediato (lo usan los manejadores que registran cada intento, HU-8.3). */
 export async function enviarCorreoDirecto(c: Correo) {
+  await correoCaidoQa();
   await transporte.sendMail({
     from: 'MediReserva <no-responder@medireserva.co>',
     to: c.para,
@@ -48,6 +55,7 @@ export async function enviarWhatsappDirecto(m: { numero: string; texto: string }
 }
 
 registrarManejador('correo.enviar', async (c: Correo) => {
+  await correoCaidoQa();
   await transporte.sendMail({
     from: 'MediReserva <no-responder@medireserva.co>',
     to: c.para,

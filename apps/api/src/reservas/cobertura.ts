@@ -59,12 +59,16 @@ export async function epsDelPaciente(db: Db, pacienteId: string): Promise<DatosE
 }
 
 /** ¿La EPS del paciente tiene convenio en esa sede? (AC-5.1-02: entonces se ofrece "Usar mi EPS"). */
-async function hayConvenioEnSede(db: Db, epsId: string, sedeId: string, fecha: string): Promise<boolean> {
+/**
+ * AC-5.1-02: "Usar mi EPS" solo si la EPS del paciente tiene convenio registrado para esa especialidad en la sede
+ * (cubierta o no: si no la cubre, al elegirla se informa "no cubre", AC-2.3-02).
+ */
+async function hayConvenioEnSede(db: Db, epsId: string, especialidadId: string, sedeId: string, fecha: string): Promise<boolean> {
   const r = await uno<{ n: number }>(
     db,
-    `SELECT count(*)::int AS n FROM convenio_eps WHERE eps_id = $1 AND (sede_id = $2 OR sede_id IS NULL)
-       AND vigente_desde <= $3 AND (vigente_hasta IS NULL OR vigente_hasta >= $3)`,
-    [epsId, sedeId, fecha],
+    `SELECT count(*)::int AS n FROM convenio_eps WHERE eps_id = $1 AND especialidad_id = $2 AND (sede_id = $3 OR sede_id IS NULL)
+       AND vigente_desde <= $4 AND (vigente_hasta IS NULL OR vigente_hasta >= $4)`,
+    [epsId, especialidadId, sedeId, fecha],
   );
   return !!r?.n;
 }
@@ -80,7 +84,7 @@ export async function infoEps(
   const coberturas: { clave: string; texto: string }[] = [{ clave: 'particular', texto: T.pagoParticular }];
   const p = await epsDelPaciente(db, r.paciente_id);
   const fecha = fechaSede(ahora, t.zona);
-  if (!p || !(await hayConvenioEnSede(db, p.eps_id, t.sede_id, fecha))) return { coberturas, eps: null };
+  if (!p || !(await hayConvenioEnSede(db, p.eps_id, t.especialidad_id, t.sede_id, fecha))) return { coberturas, eps: null };
   coberturas.push({ clave: 'eps', texto: T.usarEps });
   const conv = await convenioPara(db, p.eps_id, t.especialidad_id, t.sede_id, fecha);
   const seleccionada = r.cobertura !== 'particular';
