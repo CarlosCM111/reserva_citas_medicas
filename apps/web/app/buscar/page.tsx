@@ -74,6 +74,8 @@ export default function Buscar() {
   async function buscar(f: { especialidadId: string; sedeId: string; desde: string; hasta: string; medico: string }, cursor?: string) {
     setError('');
     setErrorServicio(false);
+    // Una búsqueda nueva descarta el aviso del turno que no se pudo apartar (era de los resultados anteriores)
+    if (!cursor) setRetencion(null);
     setCargando(true);
     setAbiertos({});
     const qs = new URLSearchParams();

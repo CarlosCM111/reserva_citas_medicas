@@ -55,6 +55,22 @@ test.describe('HU-4.2 Retener el turno mientras se paga', { tag: ['@HU-4.2', '@i
     expect((await sql(`SELECT estado FROM retencion`))[0].estado).toBe('activa');
   });
 
+  test('REG-4.2-01 Una búsqueda nueva quita el aviso del turno que no se pudo apartar', { tag: ['@REG-4.2-01', '@P2'] }, async ({ page, context }) => {
+    await crearTurnos('Núñez', 'Sede Norte', 'Medicina general', ['2026-12-18T15:00']);
+    await iniciarSesion(page, 'ana@correo.com');
+    await elegir(page, '09:00');
+    await pasarela.control({ pendiente: true });
+    await pagarEnPantalla(page, TARJETA.aprobada);
+    await expect(page.getByText(T.procesandoPago)).toBeVisible();
+    const b = await context.newPage();
+    await buscar(b);
+    await b.getByRole('button', { name: '10:00 Disponible' }).click();
+    await expect(b.locator('.aviso[role=alert]')).toContainText('Tienes un pago en curso');
+    await buscar(b, { especialidad: 'Medicina general' });
+    await expect(b.getByRole('region', { name: 'Resultados' })).toContainText('Núñez');
+    await expect(b.locator('.aviso[role=alert]')).toHaveCount(0);
+  });
+
   test('TC-4.2-07 Con un pago En autenticación en otra pestaña no se puede retener otro turno', { tag: ['@TC-4.2-07', '@P1'] }, async ({ page, context }) => {
     await iniciarSesion(page, 'ana@correo.com');
     await elegir(page, '09:00');
