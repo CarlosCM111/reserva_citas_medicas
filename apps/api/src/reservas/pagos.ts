@@ -509,7 +509,8 @@ export class PagosController {
       if (p.estado === 'En autenticación' && !p.regreso_en) {
         if (t && t !== 'no_existe' && t.estado !== 'PENDING') await aplicarEstado(c, p, t, momento);
         else {
-          await c.query('UPDATE pago SET regreso_en = $2 WHERE id = $1', [p.id, momento]);
+          // Autenticado en el banco, el cobro sigue pendiente en la pasarela: En autenticación → Pendiente (TC-5.4-06)
+          await cambiar(c, p, 'Pendiente', { regreso_en: momento }, momento);
           const r = await retencionDe(c, p);
           await encolar(c, 'pago.timeout', { id: p.id }, { ejecutarEn: new Date(momento.getTime() + (r?.par07 ?? 10) * 1000), claveUnica: `pago.timeout:${p.id}:regreso` });
         }
@@ -580,4 +581,3 @@ export class PagosController {
   }
 }
 
-export { formatoFecha };

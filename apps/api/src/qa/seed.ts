@@ -48,7 +48,21 @@ export async function sembrar(): Promise<{ reloj: string }> {
     await c.query('BEGIN');
     const existentes = (await c.query(`SELECT tablename FROM pg_tables WHERE schemaname = 'public'`)).rows.map((r) => r.tablename);
     const vaciar = [...TABLAS_EXTRA, ...TABLAS].filter((t) => existentes.includes(t) || t === 'auditoria');
-    await c.query(`TRUNCATE ${vaciar.join(', ')} RESTART IDENTITY CASCADE`);
+    // El worker puede tener un trabajo en curso: si el TRUNCATE espera su bloqueo, las consultas del propio trabajo
+    // quedan en cola detrás del TRUNCATE (bloqueo mutuo). Con lock_timeout se cede, el trabajo termina y se reintenta.
+    for (let intento = 1; ; intento++) {
+      await c.query('SAVEPOINT vaciar');
+      try {
+        await c.query("SET LOCAL lock_timeout = '1500ms'");
+        await c.query(`TRUNCATE ${vaciar.join(', ')} RESTART IDENTITY CASCADE`);
+        break;
+      } catch (e) {
+        await c.query('ROLLBACK TO SAVEPOINT vaciar');
+        if ((e as { code?: string }).code !== '55P03' || intento >= 20) throw e;
+        await new Promise((r) => setTimeout(r, 200));
+      }
+    }
+    await c.query("SET LOCAL lock_timeout = 0");
 
     const ahora = instanteSede(RELOJ_INICIAL.fecha, RELOJ_INICIAL.hora, RELOJ_INICIAL.zona);
     await c.query(
