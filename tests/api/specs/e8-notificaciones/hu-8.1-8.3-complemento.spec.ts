@@ -301,3 +301,38 @@ describe('HU-8.3 Notificaciones de cambios (V7) @inc3', () => {
     // 7 a 9 (suspensión, extensión y levantamiento) se verifican en TC-7.2-01, TC-7.2-07 y TC-7.2-05
   }, 120_000);
 });
+
+describe('HU-8.2 Recordatorios en volumen (V7) @inc3', () => {
+  beforeEach(async () => {
+    await reiniciar();
+    await fijarReloj('2026-12-15T10:00:00');
+  });
+  afterAll(cerrarBd);
+
+  it('TC-8.2-04 Ninguno de 200 recordatorios de las 07:00 sale antes de su hora; todos entre 07:00:00 y 07:05:00 @P3 @volumen', async () => {
+    const ana = await sesion('ana@correo.com');
+    const [t] = await crearTurnos('Núñez', 'Sede Norte', 'Dermatología', ['2026-12-18T09:00']);
+    const x = await citaPagada(ana, t);
+    await procesarTrabajos();
+    // 200 recordatorios de la misma cita programados a las 07:00 (como los programa la confirmación), cada uno con su trabajo
+    await sql(
+      `WITH n AS (
+         INSERT INTO notificacion (id, cita_id, usuario_id, canal, plantilla, programada_para, destino, asunto, texto)
+         SELECT gen_random_uuid(), $1, (SELECT id FROM usuario WHERE correo = 'ana@correo.com'), 'correo', 'recordatorio_2h_v' || i,
+                '2026-12-18 07:00-05', 'ana@correo.com', $2, 'Te recordamos tu cita'
+         FROM generate_series(1, 200) i RETURNING id)
+       INSERT INTO trabajo (tipo, ejecutar_en, payload, clave_unica)
+       SELECT 'notificacion.enviar', '2026-12-18 07:00-05', jsonb_build_object('id', n.id), 'notificacion.enviar:' || n.id || ':0' FROM n`,
+      [x.citaId, T.asuntoRecordatorio],
+    );
+    const enviados = async () =>
+      sql(`SELECT to_char(enviada_en AT TIME ZONE 'America/Bogota', 'HH24:MI:SS') h FROM notificacion WHERE plantilla LIKE 'recordatorio_2h_v%' AND resultado = 'enviado'`);
+    await fijarReloj('2026-12-18T06:59:59');
+    expect(await enviados()).toHaveLength(0);
+    await fijarReloj('2026-12-18T07:00:00');
+    await procesarTrabajos();
+    const e = await enviados();
+    expect(e).toHaveLength(200);
+    expect(e.every((r) => r.h >= '07:00:00' && r.h <= '07:05:00')).toBe(true);
+  }, 120_000);
+});
