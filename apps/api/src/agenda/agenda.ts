@@ -71,6 +71,14 @@ export async function generarParaPlantilla(c: Db, p: Plantilla): Promise<number>
      WHERE NOT EXISTS (SELECT 1 FROM turno t WHERE t.medico_id = $1 AND tstzrange(t.inicio, t.fin) && tstzrange(x.inicio, x.fin))`,
     [p.medico_id, p.sede_id, p.especialidad_id, p.id, turnos.map(() => uuid7()), turnos.map((t) => t.inicio), turnos.map((t) => t.fin)],
   );
+  // Los turnos nuevos que caen en un bloqueo activo nacen Bloqueados (HU-3.2)
+  if (await uno(c, "SELECT to_regclass('public.bloqueo') AS t").then((x) => x?.t)) {
+    await c.query(
+      `UPDATE turno t SET estado = 'Bloqueado' WHERE t.plantilla_id = $1 AND t.estado = 'Libre'
+         AND EXISTS (SELECT 1 FROM bloqueo b WHERE b.medico_id = t.medico_id AND b.eliminado_en IS NULL AND (b.sede_id IS NULL OR b.sede_id = t.sede_id) AND b.inicio < t.fin AND b.fin > t.inicio)`,
+      [p.id],
+    );
+  }
   await encolar(c, 'busqueda.invalidar', { sedeId: p.sede_id, especialidadId: p.especialidad_id });
   return r.rowCount ?? 0;
 }

@@ -92,6 +92,15 @@ export class QaController {
     return { nombre: b.nombre, abierto: b.abrir };
   }
 
+  /** Simula la caída del servicio de disponibilidad (TC-4.1-12): la búsqueda responde 503. */
+  @Post('busqueda-caida')
+  @HttpCode(200)
+  async busquedaCaida(@Body() b: { caida: boolean }) {
+    if (b?.caida) await redis.set('qa:busqueda:caida', '1', 'EX', 600);
+    else await redis.del('qa:busqueda:caida');
+    return { caida: !!b?.caida };
+  }
+
   /** Historial de códigos para la alerta de bombeo (TC-1.7-11): promedio por día en las 4 semanas anteriores. */
   @Post('historial-codigos')
   @HttpCode(200)

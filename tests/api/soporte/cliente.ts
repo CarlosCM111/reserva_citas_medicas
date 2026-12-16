@@ -220,3 +220,93 @@ export async function catalogo(): Promise<Catalogo & { sede: (n: string) => stri
 }
 export const idUsuario = async (correo: string): Promise<string> => (await sql(`SELECT id FROM usuario WHERE correo = $1`, [correo]))[0].id;
 export const auditoria = (where: string, valores: unknown[] = []) => sql(`SELECT * FROM auditoria WHERE ${where} ORDER BY utc`, valores);
+
+// ---------- Incremento 2: turnos, retención y pasarela simulada ----------
+
+/** Id de médico, sede y especialidad por nombre (coincidencia parcial del médico). */
+export async function ids(medico: string, sede: string, especialidad: string) {
+  const [m] = await sql(`SELECT id FROM medico WHERE nombre ILIKE $1`, [`%${medico}%`]);
+  const [s] = await sql(`SELECT id FROM sede WHERE nombre = $1`, [sede]);
+  const [e] = await sql(`SELECT id FROM especialidad WHERE nombre = $1`, [especialidad]);
+  return { medicoId: m?.id as string, sedeId: s?.id as string, especialidadId: e?.id as string };
+}
+
+/**
+ * Crea turnos Libres directamente en la BD de QA (hora de Bogotá, "2026-12-18T09:00").
+ * Asegura la combinación médico-especialidad-sede. Devuelve los ids en el mismo orden.
+ */
+export async function crearTurnos(medico: string, sede: string, especialidad: string, inicios: string[], duracion = 20): Promise<string[]> {
+  const x = await ids(medico, sede, especialidad);
+  await sql(`INSERT INTO medico_especialidad_sede VALUES ($1,$2,$3) ON CONFLICT DO NOTHING`, [x.medicoId, x.especialidadId, x.sedeId]);
+  const filas = await sql<{ id: string }>(
+    `INSERT INTO turno (id, medico_id, sede_id, especialidad_id, inicio, fin)
+     SELECT gen_random_uuid(), $1, $2, $3, (i::timestamp AT TIME ZONE 'America/Bogota'), (i::timestamp AT TIME ZONE 'America/Bogota') + make_interval(mins => $5)
+     FROM unnest($4::text[]) WITH ORDINALITY AS u(i, n) ORDER BY n RETURNING id`,
+    [x.medicoId, x.sedeId, x.especialidadId, inicios, duracion],
+  );
+  return filas.map((f) => f.id);
+}
+
+/** Turnos cada `paso` minutos entre dos horas de un día. */
+export function horas(fecha: string, desde: string, hasta: string, paso = 20): string[] {
+  const [h1, m1] = desde.split(':').map(Number);
+  const [h2, m2] = hasta.split(':').map(Number);
+  const r: string[] = [];
+  for (let t = h1 * 60 + m1; t < h2 * 60 + m2; t += paso) r.push(`${fecha}T${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`);
+  return r;
+}
+
+export async function crearMedico(nombre: string, sede: string, especialidad: string): Promise<string> {
+  const [m] = await sql(`INSERT INTO medico (id, nombre) VALUES (gen_random_uuid(), $1) RETURNING id`, [nombre]);
+  const x = await ids(nombre, sede, especialidad);
+  await sql(`INSERT INTO medico_especialidad_sede VALUES ($1,$2,$3)`, [m.id, x.especialidadId, x.sedeId]);
+  return m.id;
+}
+
+export async function crearEspecialidad(nombre: string, tarifas: { sede: string; valor: number }[] = []) {
+  const [e] = await sql(`INSERT INTO especialidad (id, nombre) VALUES (gen_random_uuid(), $1) RETURNING id`, [nombre]);
+  for (const t of tarifas) await sql(`INSERT INTO tarifa (id, especialidad_id, sede_id, valor, vigente_desde) SELECT gen_random_uuid(), $1, id, $2, '2026-01-01' FROM sede WHERE nombre = $3`, [e.id, t.valor, t.sede]);
+  return e.id as string;
+}
+
+export const TARJETA = { aprobada: '4111111111111111', fondos: '4000000000009995', tresDS: '4000000000003220' };
+
+export async function tokenTarjeta(numero: string): Promise<string> {
+  const r = await fetch(`${SIM}/pasarela/tokens`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ numero }) });
+  return ((await r.json()) as { token: string }).token;
+}
+async function simPost(ruta: string, cuerpo: unknown = {}) {
+  const r = await fetch(`${SIM}${ruta}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(cuerpo) });
+  return r.json() as Promise<any>;
+}
+export const pasarela = {
+  control: (c: { demoraMs?: number; caida?: boolean; sinRespuesta?: boolean; pendiente?: boolean; reembolsoFalla?: boolean }) => simPost('/control/pasarela', c),
+  desafio: (txId: string, resultado: 'aprobar' | 'rechazar' | 'cancelar' | 'vencer', cobrar = true) => simPost(`/control/pasarela/desafio/${txId}`, { resultado, cobrar }),
+  forzar: (txId: string, c: { estado?: string; webhook?: boolean; marcaTiempo?: number }) => simPost(`/control/pasarela/transacciones/${txId}`, c),
+  agregarReporte: (c: { referencia: string; monto: number; fecha: string; estado?: string }) => simPost('/control/pasarela/reporte', c),
+  async transacciones(): Promise<any[]> {
+    return (await fetch(`${SIM}/control/pasarela/transacciones`)).json() as Promise<any[]>;
+  },
+  async estado(): Promise<any> {
+    return simPost('/control/pasarela', {});
+  },
+};
+
+export const retener = (token: string, turnoId: string) => post('/retenciones', { turnoId }, { token });
+export async function pagar(token: string, retencionId: string, numero = TARJETA.aprobada, llave?: string, extra: Record<string, unknown> = {}) {
+  return post(`/retenciones/${retencionId}/pagos`, { token: await tokenTarjeta(numero), ...(llave ? { llave } : {}), ...extra }, { token });
+}
+/** Marca de tiempo (segundos) de la hora simulada actual más un desfase. */
+export async function marcaSimulada(desfaseSeg = 0): Promise<number> {
+  const r = await get('/qa/reloj');
+  return Math.floor(new Date(r.body.utc ?? r.body.ahora ?? r.body.iso).getTime() / 1000) + desfaseSeg;
+}
+
+/** Guarda parámetros como Administrador general (HU-2.5). */
+export async function cambiarParametros(cambios: Record<string, number>) {
+  const laura = await sesion('laura@clinica.com');
+  const v = (await get('/parametros', { token: laura })).body.version;
+  const r = await put('/parametros', { version: v, cambios }, { token: laura });
+  if (r.status !== 200) throw new Error(`parametros: ${r.status} ${JSON.stringify(r.body)}`);
+  return r;
+}

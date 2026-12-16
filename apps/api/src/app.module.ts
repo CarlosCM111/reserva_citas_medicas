@@ -19,6 +19,7 @@ import { ParametrosController } from './parametros/parametros';
 import { AgendaController } from './agenda/agenda';
 import { AuditoriaController } from './auditoria/auditoria';
 import { extensiones } from './extensiones';
+import { ReservasModule } from './reservas/modulo';
 
 @Controller()
 class SaludController {
@@ -38,7 +39,7 @@ function moduloQa(): Type[] {
 }
 
 @Module({
-  imports: [...moduloQa(), ...extensiones.modulos],
+  imports: [...moduloQa(), ReservasModule, ...extensiones.modulos],
   controllers: [
     SaludController,
     RegistroController,

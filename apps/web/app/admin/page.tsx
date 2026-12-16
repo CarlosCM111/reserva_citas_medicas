@@ -26,6 +26,14 @@ export default function Admin() {
           <li>
             <a href="/agenda/horario">Horarios de médicos</a>
           </li>
+          <li>
+            <a href="/admin/calendario">Tarifas, festivos y cierres</a>
+          </li>
+          {yo.rol === 'admin_general' && (
+            <li>
+              <a href="/admin/reembolsos">Reembolsos pendientes de gestión manual</a>
+            </li>
+          )}
         </ul>
       )}
     </>

@@ -5,6 +5,10 @@
 import './infra/notificador';
 import './agenda/agenda';
 import './auditoria/auditoria';
+import './reservas/retenciones';
+import './reservas/pagos';
+import './reservas/reembolsos';
+import './reservas/citas';
 
 export { procesarVencidos } from './infra/trabajos';
 export { reloj } from './infra/reloj';

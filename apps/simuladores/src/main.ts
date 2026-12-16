@@ -9,6 +9,7 @@ import { createHash, createHmac, randomUUID } from 'node:crypto';
 
 const app = express();
 app.use(express.json({ limit: '1mb' }));
+app.use(express.urlencoded({ extended: false }));
 
 const PUERTO = Number(process.env.PUERTO ?? 4100);
 const SECRETO_WEBHOOK = process.env.SECRETO_WEBHOOK_PASARELA ?? 'secreto-de-prueba-solo-qa';
@@ -77,12 +78,24 @@ interface Transaccion {
   motivo?: string;
   desafio?: { abierto: boolean; resultado?: 'aprobar' | 'rechazar' | 'cancelar' | 'vencer' };
   creadaEn: string;
+  /** Fecha de operación (día de la sede) que informa el comercio; es la que usa el reporte diario. */
+  fecha: string;
   llaveIdempotencia: string;
   reembolsos: { id: string; monto: number; en: string }[];
 }
 const transacciones = new Map<string, Transaccion>();
 const porLlave = new Map<string, string>();
-const controlPasarela = { demoraMs: 0, caida: false, sinRespuesta: false, consultas: [] as { referencia: string; en: string }[] };
+const controlPasarela = {
+  demoraMs: 0,
+  caida: false,
+  sinRespuesta: false,
+  /** Las transacciones nuevas quedan PENDING sin desafío hasta que el control fije su resultado. */
+  pendiente: false,
+  /** El reembolso falla (tarjeta original cancelada) aunque la pasarela esté arriba. */
+  reembolsoFalla: false,
+  creadas: 0,
+  consultas: [] as { referencia: string; en: string }[],
+};
 const tokens = new Map<string, { ultimos4: string; franquicia: string; pan: string }>();
 const webhooksEnviados: unknown[] = [];
 
@@ -111,12 +124,12 @@ async function enviarWebhook(t: Transaccion, marcaTiempo?: number) {
 app.post('/pasarela/transacciones', async (req, res) => {
   if (controlPasarela.caida) return res.status(503).json({ error: 'pasarela no disponible' });
   if (controlPasarela.demoraMs) await dormir(controlPasarela.demoraMs);
-  if (controlPasarela.sinRespuesta) return; // nunca responde: la API vence por PAR-07
-  const { token, monto, referencia, llaveIdempotencia } = req.body ?? {};
+  const { token, monto, referencia, llaveIdempotencia, fechaOperacion } = req.body ?? {};
   const previa = porLlave.get(llaveIdempotencia);
   if (previa) return res.json(transacciones.get(previa));
   const tk = tokens.get(token);
   if (!tk) return res.status(400).json({ error: 'token inválido' });
+  controlPasarela.creadas++;
   const t: Transaccion = {
     id: `tx_${randomUUID()}`,
     referencia,
@@ -125,15 +138,25 @@ app.post('/pasarela/transacciones', async (req, res) => {
     franquicia: tk.franquicia,
     estado: 'PENDING',
     creadaEn: ahora(),
+    fecha: String(fechaOperacion ?? ahora().slice(0, 10)),
     llaveIdempotencia,
     reembolsos: [],
   };
-  if (tk.pan === '4111111111111111') t.estado = 'APPROVED';
+  if (tk.pan === '4000000000003220') t.desafio = { abierto: true };
+  else if (controlPasarela.pendiente) t.estado = 'PENDING';
+  else if (tk.pan === '4111111111111111') t.estado = 'APPROVED';
   else if (tk.pan === '4000000000009995') {
     t.estado = 'DECLINED';
     t.motivo = 'fondos insuficientes';
-  } else if (tk.pan === '4000000000003220') t.desafio = { abierto: true };
-  else t.estado = 'APPROVED';
+  } else t.estado = 'APPROVED';
+  if (controlPasarela.sinRespuesta) {
+    // La pasarela recibe el cobro y lo deja Pendiente, pero nunca responde: la API vence por PAR-07
+    t.estado = 'PENDING';
+    delete t.desafio;
+    transacciones.set(t.id, t);
+    porLlave.set(llaveIdempotencia, t.id);
+    return;
+  }
   transacciones.set(t.id, t);
   porLlave.set(llaveIdempotencia, t.id);
   res.json({ ...t, urlDesafio: t.desafio ? `/pasarela/desafio/${t.id}` : undefined });
@@ -160,7 +183,7 @@ app.post('/pasarela/transacciones/:id/anular', (req, res) => {
 app.post('/pasarela/transacciones/:id/reembolsos', (req, res) => {
   const t = transacciones.get(req.params.id);
   if (!t) return res.status(404).json({ error: 'no existe' });
-  if (controlPasarela.caida) return res.status(503).json({ error: 'no disponible' });
+  if (controlPasarela.caida || controlPasarela.reembolsoFalla) return res.status(503).json({ error: 'no disponible' });
   const llave = req.body?.llaveIdempotencia;
   const previo = t.reembolsos.find((r) => r.id === llave);
   if (previo) return res.json(previo);
@@ -176,19 +199,15 @@ app.post('/pasarela/transacciones/:id/reembolsos', (req, res) => {
 app.post('/control/pasarela/desafio/:id', async (req, res) => {
   const t = transacciones.get(req.params.id);
   if (!t?.desafio) return res.status(404).json({ error: 'sin desafío' });
-  const resultado = req.body?.resultado as 'aprobar' | 'rechazar' | 'cancelar' | 'vencer';
-  t.desafio = { abierto: resultado === 'vencer', resultado };
-  if (t.estado === 'PENDING') {
-    if (resultado === 'aprobar') t.estado = 'APPROVED';
-    if (resultado === 'rechazar' || resultado === 'cancelar') t.estado = 'DECLINED';
-  }
-  res.json(t);
+  res.json(resolverDesafio(t, req.body?.resultado, req.body?.cobrar !== false));
 });
 app.post('/control/pasarela', (req, res) => {
   Object.assign(controlPasarela, {
     demoraMs: Number(req.body?.demoraMs ?? controlPasarela.demoraMs),
     caida: req.body?.caida ?? controlPasarela.caida,
     sinRespuesta: req.body?.sinRespuesta ?? controlPasarela.sinRespuesta,
+    pendiente: req.body?.pendiente ?? controlPasarela.pendiente,
+    reembolsoFalla: req.body?.reembolsoFalla ?? controlPasarela.reembolsoFalla,
   });
   res.json(controlPasarela);
 });
@@ -203,6 +222,65 @@ app.post('/control/pasarela/transacciones/:id', async (req, res) => {
 app.get('/control/pasarela/transacciones', (_req, res) => res.json([...transacciones.values()]));
 app.get('/control/pasarela/consultas', (_req, res) => res.json(controlPasarela.consultas));
 app.get('/control/pasarela/webhooks', (_req, res) => res.json(webhooksEnviados));
+
+/** Resultado del desafío 3-D Secure. Con cobrar = false el banco autentica pero la pasarela aún no responde el cobro. */
+function resolverDesafio(t: Transaccion, resultado: 'aprobar' | 'rechazar' | 'cancelar' | 'vencer', cobrar = true) {
+  t.desafio = { abierto: resultado === 'vencer', resultado };
+  if (t.estado === 'PENDING') {
+    if (resultado === 'aprobar' && cobrar) t.estado = 'APPROVED';
+    if (resultado === 'rechazar' || resultado === 'cancelar') t.estado = 'DECLINED';
+  }
+  return t;
+}
+
+const esc = (x: string) => x.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+
+/** Página del banco para el desafío 3-D Secure (la sirve el banco, no MediReserva). */
+app.get('/pasarela/desafio/:id', (req, res) => {
+  const t = transacciones.get(req.params.id);
+  if (!t?.desafio) return res.status(404).send('Desafío no encontrado');
+  const retorno = String(req.query.retorno ?? '/');
+  res.type('html').send(`<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Banco de pruebas · Confirma tu pago</title>
+<style>body{font-family:system-ui,sans-serif;max-width:28rem;margin:2rem auto;padding:0 1rem;color:#1a1a1a}button{font-size:1rem;padding:.6rem 1rem;margin:.3rem .3rem 0 0;border-radius:6px;border:1px solid #1d4ed8;background:#1d4ed8;color:#fff}button.sec{background:#fff;color:#1d4ed8}</style></head>
+<body><main><h1>Banco de pruebas</h1><p>Confirma el pago de ${t.monto.toLocaleString('es-CO')} COP con la tarjeta terminada en ${esc(t.ultimos4)}.</p>
+<form method="post" action="${esc(t.id)}/accion"><input type="hidden" name="retorno" value="${esc(retorno)}">
+<button name="resultado" value="aprobar">Aprobar</button><button class="sec" name="resultado" value="rechazar">Rechazar</button><button class="sec" name="resultado" value="cancelar">Cancelar</button></form></main></body></html>`);
+});
+app.post('/pasarela/desafio/:id/accion', (req, res) => {
+  const t = transacciones.get(req.params.id);
+  if (!t?.desafio) return res.status(404).send('Desafío no encontrado');
+  resolverDesafio(t, req.body?.resultado);
+  const retorno = String(req.body?.retorno ?? '/');
+  res.redirect(303, retorno.startsWith('/') ? retorno : '/');
+});
+
+/** Reporte diario de la pasarela (cobros aprobados del día de operación), base de la conciliación de las 02:00. */
+app.get('/pasarela/reporte', (req, res) => {
+  if (controlPasarela.caida) return res.status(503).json({ error: 'no disponible' });
+  const fecha = String(req.query.fecha ?? '');
+  res.json(
+    [...transacciones.values()]
+      .filter((t) => t.fecha === fecha && t.estado === 'APPROVED')
+      .map((t) => ({ id: t.id, referencia: t.referencia, estado: t.estado, monto: t.monto, ultimos4: t.ultimos4 })),
+  );
+});
+/** Agrega una transacción al registro de la pasarela (por ejemplo, un cobro que MediReserva registró como rechazado). */
+app.post('/control/pasarela/reporte', (req, res) => {
+  const t: Transaccion = {
+    id: `tx_${randomUUID()}`,
+    referencia: String(req.body?.referencia),
+    monto: Number(req.body?.monto ?? 0),
+    ultimos4: String(req.body?.ultimos4 ?? '4242'),
+    franquicia: 'VISA',
+    estado: (req.body?.estado ?? 'APPROVED') as EstadoTx,
+    creadaEn: ahora(),
+    fecha: String(req.body?.fecha),
+    llaveIdempotencia: `control-${randomUUID()}`,
+    reembolsos: [],
+  };
+  transacciones.set(t.id, t);
+  res.json(t);
+});
 
 // ---------------------------------------------------------------- EPS
 type ModoEps = 'activa' | 'inactiva' | 'sin_cobertura' | 'timeout' | 'caida';
@@ -249,7 +327,7 @@ app.post('/control/reiniciar', (_req, res) => {
   porLlave.clear();
   tokens.clear();
   webhooksEnviados.length = 0;
-  Object.assign(controlPasarela, { demoraMs: 0, caida: false, sinRespuesta: false, consultas: [] });
+  Object.assign(controlPasarela, { demoraMs: 0, caida: false, sinRespuesta: false, pendiente: false, reembolsoFalla: false, creadas: 0, consultas: [] });
   Object.assign(eps, { modo: 'activa', porDocumento: {}, consultas: [], anulaciones: [] });
   res.json({ reiniciado: true });
 });

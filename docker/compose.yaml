@@ -106,6 +106,7 @@ services:
     image: medireserva/web:qa
     environment:
       API_URL: http://api:4000
+      SIMULADORES_URL: http://simuladores:4100
       PORT: "3000"
       HOSTNAME: 0.0.0.0
     ports: ["3000:3000"]

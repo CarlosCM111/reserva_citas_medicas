@@ -19,6 +19,7 @@ export function Encabezado() {
         MediReserva
       </a>
       <nav aria-label="Principal">
+        {(!rol || rol === 'paciente') && <a href="/buscar">Buscar cita</a>}
         {rol === 'paciente' && (
           <>
             <a href="/mis-citas">Mis citas</a>
@@ -26,6 +27,7 @@ export function Encabezado() {
           </>
         )}
         {rol && rol !== 'paciente' && <a href="/agenda">Agenda del día</a>}
+        {rol && rol !== 'paciente' && <a href="/agenda/bloqueos">Bloqueos</a>}
         {rol === 'medico' && <a href="/agenda/horario">Mi horario</a>}
         {(rol === 'admin_general' || rol === 'admin_sede') && <a href="/admin">Administración</a>}
         {rol ? (
