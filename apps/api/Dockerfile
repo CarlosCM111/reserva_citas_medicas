@@ -44,8 +44,7 @@ COPY apps/simuladores/package.json apps/simuladores/
 COPY apps/web/package.json apps/web/
 COPY tests/api/package.json tests/api/
 COPY tests/e2e/package.json tests/e2e/
-RUN --mount=type=cache,target=/root/.npm npm ci --omit=dev --no-audit --no-fund -w @medireserva/mensajes -w @medireserva/dominio -w @medireserva/api \
- && rm -rf /root/.npm
+RUN --mount=type=cache,target=/root/.npm npm ci --omit=dev --no-audit --no-fund -w @medireserva/mensajes -w @medireserva/dominio -w @medireserva/api
 
 # ---------- Producción: sin carpeta qa (el endpoint /qa/reloj no existe), usuario no root
 FROM ${NODE_PROD} AS prod
