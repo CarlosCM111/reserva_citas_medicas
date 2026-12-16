@@ -19,6 +19,17 @@ import { encolarCorreo, enlaceWeb } from '../infra/notificador';
 import { pasarela } from '../infra/pasarela';
 
 const ESPERAS_H = [1, 24, 72];
+
+/**
+ * AC-6.4-03: el destino del reembolso no se acepta en ninguna petición. Si llega una tarjeta o cuenta, se ignora
+ * y el intento queda auditado sin guardar el dato (solo qué campos llegaron).
+ */
+const CAMPOS_DESTINO = ['destino', 'tarjeta', 'cuenta', 'numero', 'pan', 'iban'];
+export async function auditarDestinoIgnorado(a: { usuarioId?: string | null; rol?: string; ip?: string | null }, cuerpo: unknown, entidad: string, entidadId: string) {
+  const campos = Object.keys((cuerpo as Record<string, unknown>) ?? {}).filter((k) => CAMPOS_DESTINO.includes(k.toLowerCase()));
+  if (!campos.length) return;
+  await auditar(a as any, { accion: 'Intento de cambiar el destino del reembolso', entidad, entidadId, detalle: { campos, regla: 'se reembolsa a la transacción original' }, resultado: RESULTADO.rechazado });
+}
 const ZONA = 'America/Bogota';
 
 function fechaTexto(iso: string) {
@@ -145,6 +156,7 @@ export class ReembolsosController {
   @HttpCode(200)
   async manual(@Param('id') id: string, @Body() b: { soporte?: string }, @Req() req: Request) {
     const s = await exigirRol(req, ['admin_general'], 'Reembolso manual', 'reembolso', id);
+    await auditarDestinoIgnorado(actor(s), b, 'reembolso', id);
     const soporte = String(b?.soporte ?? '').trim();
     if (!soporte) throw err.dato('Adjunta el soporte de la transferencia', 'SOPORTE');
     if (!esUuid(id)) return denegar(s, 'Reembolso manual', 'reembolso', id);

@@ -14,7 +14,7 @@ async function reprogramar(page: Page, codigo: string) {
 }
 
 test.describe('HU-6.3 Reprogramar mi cita', { tag: ['@HU-6.3', '@inc3'] }, () => {
-  test('TC-6.3-01 Reprogramar con intercambio atómico: mismo código, "Reprogramada" y turno anterior libre', { tag: ['@TC-6.3-01', '@P1', '@E2E'] }, async ({ page }) => {
+  test('TC-6.3-01 Reprogramar con intercambio atómico: mismo código, "Reprogramada" y turno anterior libre', { tag: ['@TC-6.3-01', '@TC-6.3-15', '@P1', '@E2E'] }, async ({ page }) => {
     const [original] = await crearTurnos('Núñez', 'Sede Norte', 'Dermatología', ['2026-12-18T09:00']);
     const [nuevo] = await crearTurnos('Peña', 'Sede Norte', 'Dermatología', ['2026-12-21T11:00']);
     const c = await citaPagadaApi('ana@correo.com', original);

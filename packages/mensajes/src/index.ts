@@ -201,6 +201,8 @@ export const T = {
   sinRespuestaBanco: (min: number) =>
     `No recibimos respuesta del banco. Si se realizó un cobro, te confirmaremos la cita o te devolveremos el dinero automáticamente. Mientras lo verificamos no podrás reservar otro turno (máximo ${min} minutos)`,
   asuntoPagoVerificacion: 'Estamos verificando tu pago',
+  /** AC-8.3-05: intento de pago rechazado porque la clínica bloqueó el horario (sin cobro). */
+  asuntoPagoNoRealizado: 'Tu pago no se realizó',
   // HU-5.5
   tardioOcupado: (m: string) => `Tu pago llegó cuando el turno ya estaba ocupado. Te devolveremos ${m}`,
   tardioRetenido: (m: string) => `Tu pago llegó cuando el turno ya estaba apartado por otra persona. Te devolveremos ${m}`,
@@ -309,8 +311,8 @@ export const T = {
   plazoEleccionTermino: 'El plazo para elegir terminó. Tu cita fue cancelada y te devolveremos el 100 %',
   afectadaSiCancelas: (m: string) => `Tu cita fue afectada por la clínica. Si cancelas te devolvemos ${m}`,
   llamarCancelada: (nombre: string, cuando: string) => `Llamar a ${nombre}: cita ${cuando} cancelada por la clínica`,
-  llamarAfectada: (nombre: string, cuando: string, plazo: string) =>
-    `Llamar a ${nombre}: cita ${cuando} afectada por la clínica, puede elegir otro turno hasta el ${plazo}`,
+  /** AC-8.3-04 (HU V7): "Llamar a Ana: cita 16/12/2026 09:00 afectada, responder antes de las 07:00"; si el plazo vence otro día, se nombra el día. */
+  llamarAfectada: (nombre: string, cuando: string, plazo: string) => `Llamar a ${nombre}: cita ${cuando} afectada, responder antes ${plazo}`,
   alertaAdminAfectadas: (n: number, origen: string) => `${n} ${n === 1 ? 'cita afectada' : 'citas afectadas'} por ${origen}`,
   coberturaAsumida: 'EPS (diferencia asumida por la clínica)',
   nuevoTurnoConfirmado: 'Tu cita quedó confirmada en el nuevo turno, con el mismo pago',

@@ -23,7 +23,7 @@ test.describe('HU-5.2 y HU-5.4 Pagar con tarjeta y fallos de la pasarela', { tag
     [turno] = await crearTurnos('Núñez', 'Sede Norte', 'Dermatología', ['2026-12-16T09:00', '2026-12-16T09:20', '2026-12-16T09:40', '2026-12-16T10:00']);
   });
 
-  test('TC-5.2-01 Pago particular aprobado: cita Confirmada con código', { tag: ['@TC-5.2-01', '@P1'] }, async ({ page }) => {
+  test('TC-5.2-01 Pago particular aprobado: cita Confirmada con código', { tag: ['@TC-5.2-01', '@TC-5.2-26', '@P1'] }, async ({ page }) => {
     await anaRetiene(page);
     await expect(page.getByTestId('resumen')).toContainText('85.000 COP');
     await expect(page.getByText(T.pagoParticular)).toBeVisible();

@@ -113,6 +113,8 @@ async function intentoFallido(c: Db, p: Pago, momento: Date, tipo: 'rechazo' | '
   if (r.bloqueada_en) {
     mensaje = T.horarioNoDisponibleSinCobro;
     terminar = true;
+    // AC-8.3-05: el paciente recibe también el aviso por correo
+    await correoPaciente(c, p.paciente_id, T.asuntoPagoNoRealizado, T.horarioNoDisponibleSinCobro);
   }
   await c.query('UPDATE pago SET mensaje = $2 WHERE id = $1', [p.id, mensaje]);
   p.mensaje = mensaje;
@@ -468,6 +470,7 @@ export class PagosController {
       if (t.estado === 'Bloqueado' || r.bloqueada_en || (await turnoCerrado(c, t))) {
         await c.query(`UPDATE retencion SET estado = 'liberada', terminada_en = $2, mensaje = $3 WHERE id = $1`, [r.id, ahora, T.horarioNoDisponibleSinCobro]);
         await liberarTurno(c, r.turno_id);
+        await correoPaciente(c, r.paciente_id, T.asuntoPagoNoRealizado, T.horarioNoDisponibleSinCobro);
         return { error: { mensaje: T.horarioNoDisponibleSinCobro, cercanos: await turnosCercanos(c, t, ahora) } };
       }
       if (!(await pasarela.disponible())) {

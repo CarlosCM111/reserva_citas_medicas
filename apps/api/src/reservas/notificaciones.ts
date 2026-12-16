@@ -116,6 +116,8 @@ registrarManejador('notificacion.enviar', async ({ id }: { id: string }, ctx) =>
       return;
     }
     await c.query(`UPDATE notificacion SET resultado = 'fallido', intentos = $2, ultimo_intento_en = $3, envios = envios || $4::jsonb WHERE id = $1`, [id, intentos, momento, JSON.stringify([envio])]);
+    // Métrica de fallo de notificación (AC-8.3-02): toda notificación que agota los reintentos queda contada
+    await c.query(`INSERT INTO monitoreo (tipo, detalle, creado_en) VALUES ('notificacion_fallida', $1, $2)`, [JSON.stringify({ notificacion: id, canal: x.canal, plantilla: x.plantilla, deClinica: x.de_clinica }), momento]);
     // Evento de la clínica sin ningún canal entregado: alerta a recepción para contacto telefónico (AC-8.3-02)
     if (x.de_clinica && x.evento_id) {
       const pendientes = await uno<{ n: number }>(c, `SELECT count(*)::int AS n FROM notificacion WHERE evento_id = $1 AND (resultado IS NULL OR resultado = 'enviado')`, [x.evento_id]);

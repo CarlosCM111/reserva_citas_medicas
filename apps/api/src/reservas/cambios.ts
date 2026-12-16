@@ -18,6 +18,7 @@ import { esUuid, uuid7 } from '../infra/util';
 import { encolar, registrarManejador } from '../infra/trabajos';
 import { redis } from '../infra/redis';
 import { eps } from '../infra/eps';
+import { auditarDestinoIgnorado } from './reembolsos';
 import { avisoCorreo, mensajeRegla, pagoEnVerificacionVigente, tarifaVigente, validarPaciente } from './nucleo';
 import { anularAutorizacionEps, CitaCambio, cuando, pagoAprobado, soltarTurno, SQL_CITA } from './base-cita';
 import { calcularCopago, convenioPara } from './cobertura';
@@ -115,6 +116,7 @@ export class CambiosController {
   @HttpCode(200)
   async cancelar(@Param('id') id: string, @Body() b: { montoMostrado?: number }, @Req() req: Request) {
     const s = await exigirRol(req, ['paciente'], 'Cancelación de cita', 'cita', id);
+    await auditarDestinoIgnorado(actor(s), b, 'cita', id);
     return tx(async (c) => {
       const f = await propia(c, s, id, 'Cancelación de cita', true);
       const ahora = reloj.now();

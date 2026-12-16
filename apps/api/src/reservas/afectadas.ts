@@ -11,7 +11,7 @@
 import { Controller, Get, Query, Req } from '@nestjs/common';
 import type { Request } from 'express';
 import { enMantenimiento, fechaSede, instanteSede } from '@medireserva/dominio';
-import { formatoFecha, formatoHora, T } from '@medireserva/mensajes';
+import { formatoFecha, formatoHora, msg, T } from '@medireserva/mensajes';
 import { Db, pool, q, tx, uno } from '../infra/db';
 import { parametrosVigentes } from '../infra/parametros';
 import { exigirRol } from '../infra/sesion';
@@ -103,12 +103,13 @@ export async function aplicarImpacto(c: Db, imp: Impacto, ahora: Date, d: { orig
   for (const x of [...imp.reprogramar, ...imp.inmediatas]) await soltarTurno(c, x.turno_id, ['Ocupado']);
   for (const r of imp.retenidas) await c.query('UPDATE retencion SET bloqueada_en = $2 WHERE id = $1', [r.id, ahora]);
   // Alerta al Administrador de sede con el número de citas afectadas (AC-3.3-01)
-  const porSede = new Map<string, number>();
-  for (const x of [...imp.reprogramar, ...imp.inmediatas]) porSede.set(x.sede_id, (porSede.get(x.sede_id) ?? 0) + 1);
-  for (const [sede, n] of porSede) {
+  const porSede = new Map<string, string[]>();
+  for (const x of [...imp.reprogramar, ...imp.inmediatas]) porSede.set(x.sede_id, [...(porSede.get(x.sede_id) ?? []), x.id]);
+  for (const [sede, ids] of porSede) {
+    const n = ids.length;
     await c.query(`INSERT INTO alerta (tipo, clave, detalle, creada_en, sede_id) VALUES ('citas_afectadas', $1, $2, $3, $4) ON CONFLICT DO NOTHING`, [
       `${d.referencia}:${sede}`,
-      JSON.stringify({ texto: T.alertaAdminAfectadas(n, d.origen), citas: n }),
+      JSON.stringify({ texto: T.alertaAdminAfectadas(n, d.origen), citas: n, citasIds: ids }),
       ahora,
       sede,
     ]);
@@ -144,7 +145,9 @@ export async function pasarAReprogramacion(c: Db, citaId: string, ahora: Date): 
   const plazoTxt = textoPlazo(plazo, f.zona);
   const texto = T.citaAfectada(cuando(f), plazoTxt);
   await notificar(c, { usuarioId: f.paciente_id, citaId, evento: 'cita_afectada', asunto: T.asuntoAfectada, texto, deClinica: true, momento: ahora });
-  await alertaRecepcion(c, f, 'afectada', ahora, (n, w) => T.llamarAfectada(n, w, plazoTxt));
+  const plazoLlamada =
+    formatoFecha(plazo, f.zona) === formatoFecha(f.inicio, f.zona) ? `de las ${formatoHora(plazo, f.zona)}` : `del ${formatoFecha(plazo, f.zona)} a las ${formatoHora(plazo, f.zona)}`;
+  await alertaRecepcion(c, f, 'afectada', ahora, (n, w) => T.llamarAfectada(n, w, plazoLlamada));
   // S-49: si el vencimiento cae en la ventana de mantenimiento, se ejecuta a las 04:00 con el mismo resultado
   const ejecutar = enMantenimiento(plazo, f.zona) ? instanteSede(fechaSede(plazo, f.zona), '04:00:00', f.zona) : plazo;
   await encolar(c, 'afectada.vencer', { citaId }, { ejecutarEn: ejecutar, claveUnica: `afectada.vencer:${citaId}:${plazo.toISOString()}` });
@@ -198,6 +201,24 @@ registrarManejador('afectada.vencer', async ({ citaId }: { citaId: string }, ctx
   });
 });
 
+/**
+ * AC-8.3-03: resumen "<N> enviadas, <M> fallidas" (MSG-25) de las notificaciones de un cambio de la clínica.
+ * Una cita cuenta como enviada si algún canal la entregó, y como fallida si todos sus canales agotaron los reintentos.
+ */
+async function resumenEnvios(citasIds: string[], desde: Date) {
+  const filas = await q<{ codigo: string; paciente: string; ok: boolean; terminado: boolean }>(
+    pool,
+    `SELECT c.codigo, u.nombres || ' ' || u.apellidos AS paciente, bool_or(n.resultado = 'enviado') AS ok, bool_and(n.resultado IS NOT NULL) AS terminado
+     FROM notificacion n JOIN cita c ON c.id = n.cita_id JOIN usuario u ON u.id = n.usuario_id
+     WHERE n.cita_id = ANY($1::uuid[]) AND n.de_clinica AND n.programada_para >= $2
+     GROUP BY c.codigo, u.nombres, u.apellidos ORDER BY c.codigo`,
+    [citasIds, desde],
+  );
+  const fallidas = filas.filter((x) => !x.ok && x.terminado).map((x) => ({ codigo: x.codigo, paciente: x.paciente }));
+  const enviadas = filas.filter((x) => x.ok).length;
+  return { resumen: msg('MSG-25', { N: enviadas, M: fallidas.length }), enviadas, fallidas };
+}
+
 @Controller()
 export class AfectadasController {
   /** Alertas operativas de la sede: llamadas a pacientes y citas afectadas (recepción y administración). */
@@ -210,6 +231,12 @@ export class AfectadasController {
       [tipo || null, esUuid(sedeId) ? sedeId : null],
     );
     const visibles = s.rol === 'admin_general' ? filas : filas.filter((f) => f.sede_id && s.sedes.includes(f.sede_id));
-    return { alertas: visibles.map((f) => ({ id: f.id, tipo: f.tipo, texto: f.detalle?.texto ?? null, sedeId: f.sede_id, creadaEn: f.creada_en, detalle: f.detalle })) };
+    const alertas = [];
+    for (const f of visibles) {
+      const a: Record<string, unknown> = { id: f.id, tipo: f.tipo, texto: f.detalle?.texto ?? null, sedeId: f.sede_id, creadaEn: f.creada_en, detalle: f.detalle };
+      if (f.tipo === 'citas_afectadas' && Array.isArray(f.detalle?.citasIds)) Object.assign(a, await resumenEnvios(f.detalle.citasIds, f.creada_en));
+      alertas.push(a);
+    }
+    return { alertas };
   }
 }

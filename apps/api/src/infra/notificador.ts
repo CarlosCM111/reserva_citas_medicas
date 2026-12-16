@@ -24,8 +24,10 @@ export interface Correo {
 }
 
 /** QA: POST /qa/fallo {punto: 'correo'} simula el servidor de correo respondiendo 503 (TC-8.1-06, TC-8.3-02). */
-async function correoCaidoQa() {
+async function correoCaidoQa(para?: string) {
   if (esQa() && (await redis.get('qa:fallo:correo'))) throw new Error('Servidor de correo respondió 503');
+  // El proveedor rechaza una dirección mal formada (TC-8.3-04): cuenta como envío fallido
+  if (para !== undefined && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(para)) throw new Error('Dirección de correo inválida');
 }
 
 export async function encolarCorreo(db: Db, correo: Correo) {
@@ -34,7 +36,7 @@ export async function encolarCorreo(db: Db, correo: Correo) {
 
 /** Envío inmediato (lo usan los manejadores que registran cada intento, HU-8.3). */
 export async function enviarCorreoDirecto(c: Correo) {
-  await correoCaidoQa();
+  await correoCaidoQa(c.para);
   await transporte.sendMail({
     from: 'MediReserva <no-responder@medireserva.co>',
     to: c.para,
@@ -55,7 +57,7 @@ export async function enviarWhatsappDirecto(m: { numero: string; texto: string }
 }
 
 registrarManejador('correo.enviar', async (c: Correo) => {
-  await correoCaidoQa();
+  await correoCaidoQa(c.para);
   await transporte.sendMail({
     from: 'MediReserva <no-responder@medireserva.co>',
     to: c.para,
