@@ -133,6 +133,8 @@ function pagina(foto: Foto, n: number, tam: number, id: string) {
     anterior: n > 1 ? `${id}.${n - 1}` : null,
     aviso: foto.aviso,
     notas: foto.notas,
+    // Rango aplicado (con fechas vacías es hoy + PAR-02, S-03): la pantalla lo muestra
+    rango: foto.desde && foto.hasta ? `Turnos del ${textoFecha(foto.desde)} al ${textoFecha(foto.hasta)}` : null,
     zona: T.horaBogota,
     desde: foto.desde,
     hasta: foto.hasta,

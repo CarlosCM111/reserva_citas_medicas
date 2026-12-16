@@ -30,6 +30,7 @@ interface Resultado {
   anterior: string | null;
   aviso: string | null;
   notas: string[];
+  rango?: string | null;
   zona: string;
   vacio?: { mensaje: string; fecha: string | null };
 }
@@ -168,6 +169,7 @@ export default function Buscar() {
               <input id="hasta" type="date" value={hasta} onChange={(e) => setHasta(e.target.value)} />
             </div>
           </div>
+          <p className="nota">Las fechas son opcionales: sin ellas se muestran los próximos días. Puedes buscar hasta 31 días a la vez.</p>
           <button type="submit">Buscar</button>
         </fieldset>
       </form>
@@ -201,6 +203,7 @@ export default function Buscar() {
 
       {res && (
         <section aria-label="Resultados">
+          {res.rango && <p className="nota" data-testid="rango">{res.rango}</p>}
           {res.aviso && <Aviso tipo="info">{res.aviso}</Aviso>}
           {res.notas.map((n) => (
             <p key={n} className="nota">
