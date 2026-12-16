@@ -2,6 +2,7 @@
  * Comando demo (servicio `demo` de Docker Compose): deja el entorno listo para usarlo a mano.
  * Siembra los datos de la sección 14.3 (como seed:qa) y además publica horarios y turnos para
  * todas las combinaciones médico, especialidad y sede, con médicos y tarifas en Sede Centro.
+ * El reloj queda en la hora real y avanzando (no congelado como en las pruebas).
  * La semilla de pruebas no cambia: los casos automáticos siguen creando su propia agenda.
  */
 import { migrar } from '../infra/migraciones';
@@ -11,6 +12,7 @@ import { redis } from '../infra/redis';
 import { reloj } from '../infra/reloj';
 import { uuid7 } from '../infra/util';
 import { generarParaPlantilla } from '../agenda/agenda';
+import { fechaSede } from '@medireserva/dominio';
 import '../runtime';
 
 /** Médicos sin cuenta que cubren Sede Centro (en la semilla de pruebas la sede no tiene agenda). */
@@ -41,8 +43,12 @@ const BLOQUES = [
   const t0 = Date.now();
   await migrar();
   const r = await sembrar();
-  await reloj.refrescar(pool);
-  const hoy = r.reloj.slice(0, 10);
+  // Para uso manual el reloj sigue la hora real (la semilla de pruebas lo congela en 15/12/2026 10:00):
+  // así "hoy" coincide con el calendario de quien lo usa y no se ofrecen turnos ya pasados.
+  await adminPool().query('UPDATE reloj_qa SET base_simulada = now(), base_real = now(), congelado = false WHERE id = 1');
+  await reloj.refrescar(adminPool());
+  const ahora = reloj.now();
+  const hoy = fechaSede(ahora);
 
   const c = await adminPool().connect();
   await c.query('BEGIN');
@@ -81,7 +87,7 @@ const BLOQUES = [
       await c.query(
         `INSERT INTO plantilla_horario (id, medico_id, sede_id, especialidad_id, duracion, vigente_desde, franjas, version, actualizado_en)
          VALUES ($1,$2,$3,$4,$5,$6,$7,1,$8)`,
-        [p.id, p.medico_id, p.sede_id, p.especialidad_id, p.duracion, p.vigente_desde, JSON.stringify(p.franjas), r.reloj],
+        [p.id, p.medico_id, p.sede_id, p.especialidad_id, p.duracion, p.vigente_desde, JSON.stringify(p.franjas), ahora],
       );
       total += await generarParaPlantilla(c, p);
     }
@@ -94,7 +100,7 @@ const BLOQUES = [
   c.release();
 
   await redis.flushdb();
-  console.log(JSON.stringify({ evento: 'demo_listo', reloj: r.reloj, turnos, ms: Date.now() - t0 }));
+  console.log(JSON.stringify({ evento: 'demo_listo', reloj: ahora.toISOString(), turnos, ms: Date.now() - t0 }));
   await Promise.all([adminPool().end(), pool.end(), redis.quit()]);
   process.exit(0);
 })().catch((e) => {
