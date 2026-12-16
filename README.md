@@ -54,6 +54,17 @@ docker compose -f docker/compose.yaml -f docker/compose.pruebas.yaml run --rm pl
 - No corras Vitest y Playwright a la vez (ambos reinician la base) ni reconstruyas `api`/`web` durante una corrida de Playwright.
 - Tras cambiar textos de pantallas, reconstruye `web` antes de Playwright.
 - `docker compose -f docker/compose.yaml run --rm demo` carga los datos demo también en este entorno (los borra la siguiente prueba).
+- Para los 5 navegadores: `--project=chromium`, `firefox`, `webkit`, `movil-360` y `movil-ios`, uno a la vez.
+
+**Cobertura (V7, 16/12/2026):** 420 de los 421 casos de `Proyecto/03_fase3_priorizacion_casos_V7.csv` tienen prueba automatizada (320 solo de API, 68 solo de Playwright y 32 en ambas). Cada prueba lleva el ID del caso (`TC-x.y-nn`) en el nombre o en sus etiquetas; las columnas `Automatizado` y `Pruebas automatizadas` del CSV dicen dónde está cada una. Queda fuera TC-4.1-19 (p95 con agenda completa y 50 usuarios), que solo vale medido con k6 en un staging con volumen de producción. Para cruzar el CSV con las pruebas:
+
+```
+docker run --rm -v "$PWD:/p" -w /p/Proyecto python:3.13-slim python verificar_trazabilidad_requerimientos_V7.py /p/Proyecto
+```
+
+No se automatizan aquí (requieren infraestructura o personas fuera de este entorno): la prueba de penetración externa, la carga de 1.500 usuarios en AWS, la revisión con lector de pantalla y en dispositivos reales, y la integración con la pasarela y las EPS reales.
+
+**Puntos de fallo de QA:** `POST /qa/fallo {"punto": "correo", "activo": true}` simula el servidor de correo caído (503) durante 10 min; `{"punto": "reprogramacion"}` falla el intercambio de una reprogramación. Solo existen con `MODO=qa`.
 
 ## Datos de prueba
 
@@ -88,4 +99,4 @@ Mensajes simulados: `http://localhost:4100/control/sms/mensajes` y `/control/wha
 
 ## Pendiente
 
-OpenTelemetry, Terraform, CI, k6/ZAP, script de trazabilidad y adaptadores reales de pasarela y EPS (hoy solo simuladores). Ver `Proyecto/preparacion_salida_T-5.4.md`.
+OpenTelemetry, Terraform, CI, k6/ZAP y adaptadores reales de pasarela y EPS (hoy solo simuladores). Ver `Proyecto/preparacion_salida_T-5.4.md`.

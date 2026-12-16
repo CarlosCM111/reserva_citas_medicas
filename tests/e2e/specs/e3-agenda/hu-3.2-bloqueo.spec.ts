@@ -17,7 +17,11 @@ test.describe('HU-3.2 Bloquear horarios sin citas', { tag: ['@HU-3.2', '@inc2'] 
     await buscar(pac, { desde: '2026-12-22', hasta: '2026-12-23' });
     await expect(pac.getByRole('region', { name: 'Resultados' })).toBeVisible();
     expect(Date.now() - t0).toBeLessThanOrEqual(5000);
-    await expect(pac.getByText('22/12/2026')).toHaveCount(0);
+    // El rango aplicado (S-115) sí nombra el 22/12; lo que no debe haber es un día 22/12 con turnos
+    const res = pac.getByRole('region', { name: 'Resultados' });
+    await expect(res.getByTestId('rango')).toContainText('22/12/2026');
+    await expect(res.locator('summary').filter({ hasText: '22/12/2026' })).toHaveCount(0);
+    await expect(res.locator('summary').filter({ hasText: '23/12/2026' })).toHaveCount(1);
     await expect(pac.getByText('Congreso')).toHaveCount(0);
     const [e] = await sql(`SELECT id FROM especialidad WHERE nombre = 'Dermatología'`);
     const r = await apiQa('GET', `/busqueda?especialidadId=${e.id}&desde=2026-12-22&hasta=2026-12-23`);
