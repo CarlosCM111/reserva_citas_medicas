@@ -20,6 +20,8 @@
     "up": "docker compose -f docker/compose.yaml up -d --build --wait",
     "seed": "docker compose -f docker/compose.yaml run --rm seed",
     "down": "docker compose -f docker/compose.yaml down -v",
+    "manual:up": "docker compose -f docker/compose.manual.yaml up -d --build --wait",
+    "manual:down": "docker compose -f docker/compose.manual.yaml down",
     "test:api": "docker compose -f docker/compose.yaml -f docker/compose.pruebas.yaml run --rm pruebas-api",
     "test:concurrencia": "docker compose -f docker/compose.yaml -f docker/compose.pruebas.yaml run --rm concurrencia",
     "test:e2e": "docker compose -f docker/compose.yaml -f docker/compose.pruebas.yaml run --rm playwright",
