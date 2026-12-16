@@ -3,7 +3,7 @@
 #   docker compose -f docker/compose.yaml -f docker/compose.pruebas.yaml run --rm playwright
 x-entorno-pruebas: &entorno-pruebas
   API_URL: http://api:4000
-  WEB_URL: http://web:3000
+  WEB_URL: http://medireserva-web:3000
   SIMULADORES_URL: http://simuladores:4100
   MAILPIT_URL: http://mailpit:8025
   DATABASE_URL_ADMIN: postgres://medireserva:medireserva@postgres:5432/medireserva
@@ -32,7 +32,9 @@ services:
       <<: *entorno-pruebas
       CI: "1"
       PLAYWRIGHT_BROWSERS_PATH: /ms-playwright
-    command: ["bash", "-lc", "npm ci --no-audit --no-fund --prefix /repo -w @medireserva/e2e -w @medireserva/mensajes >/dev/null && npm run build --prefix /repo -w @medireserva/mensajes >/dev/null && npx playwright test ${PW_ARGS:-}"]
+    # Los argumentos de "run --rm playwright <args>" pasan a "playwright test" (por ejemplo --project=chromium --grep @inc1)
+    entrypoint: ["bash", "/repo/tests/e2e/ejecutar.sh"]
+    command: ["--project=chromium", "--project=movil-360"]
     volumes:
       - ..:/repo
       - e2e-node-modules:/repo/node_modules

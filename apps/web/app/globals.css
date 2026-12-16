@@ -1,0 +1,38 @@
+:root { --azul: #0b4f8a; --azul-oscuro: #083a66; --texto: #1a1a1a; --gris: #555; --borde: #8a8a8a; --error: #a4161a; --ok: #1b5e20; --fondo: #f6f8fa; }
+* { box-sizing: border-box; }
+html { font-size: 16px; }
+body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--texto); background: #fff; line-height: 1.45; }
+a { color: var(--azul); }
+.encabezado { background: var(--azul); color: #fff; padding: 0.75rem 1rem; display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; justify-content: space-between; }
+.encabezado a, .encabezado button { color: #fff; }
+.encabezado nav { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; }
+.marca { font-weight: 700; font-size: 1.15rem; text-decoration: none; }
+main { max-width: 46rem; margin: 0 auto; padding: 1rem; }
+h1 { font-size: 1.5rem; margin: 0.5rem 0 1rem; }
+h2 { font-size: 1.2rem; }
+form, .tarjeta { background: var(--fondo); border: 1px solid #d0d7de; border-radius: 8px; padding: 1rem; margin-bottom: 1rem; }
+.campo { margin-bottom: 0.85rem; display: flex; flex-direction: column; gap: 0.25rem; }
+label { font-weight: 600; }
+input, select { font: inherit; padding: 0.55rem 0.6rem; border: 1px solid var(--borde); border-radius: 6px; min-height: 44px; width: 100%; background: #fff; color: var(--texto); }
+input[type="checkbox"], input[type="radio"] { width: auto; min-height: auto; }
+button { font: inherit; min-height: 44px; padding: 0.5rem 1rem; border-radius: 6px; border: 1px solid var(--azul); background: var(--azul); color: #fff; cursor: pointer; }
+button.secundario { background: #fff; color: var(--azul); }
+button:disabled { background: #6b6b6b; border-color: #6b6b6b; color: #fff; cursor: not-allowed; }
+.encabezado button { background: transparent; border-color: #fff; }
+.acciones { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.5rem; }
+.ayuda { color: var(--gris); margin: 0; font-size: 0.9rem; }
+.error-campo { color: var(--error); margin: 0; font-weight: 600; }
+.aviso { padding: 0.75rem; border-radius: 6px; margin-bottom: 1rem; border: 1px solid; }
+.aviso-error { background: #fdecea; border-color: var(--error); color: #6d0f12; }
+.aviso-ok { background: #e8f5e9; border-color: var(--ok); color: #123d16; }
+.aviso-info { background: #e7f0fa; border-color: var(--azul); color: #082b4d; }
+.politica { display: flex; gap: 0.5rem; align-items: flex-start; font-weight: 400; }
+fieldset { border: 1px solid #c2c8cf; border-radius: 6px; margin: 0 0 0.85rem; padding: 0.5rem 0.75rem; }
+legend { font-weight: 600; }
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; padding: 0.4rem; border-bottom: 1px solid #d0d7de; }
+.dias { display: grid; grid-template-columns: 1fr; gap: 0.5rem; }
+.fila { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: end; }
+.fila > .campo { flex: 1 1 8rem; }
+.secreto { font-family: ui-monospace, monospace; word-break: break-all; }
+@media (min-width: 640px) { .dias { grid-template-columns: 1fr 1fr; } }

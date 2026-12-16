@@ -5,7 +5,7 @@ import { Body, Controller, Get, HttpCode, Param, Post, Req } from '@nestjs/commo
 import type { Request } from 'express';
 import { authenticator } from 'otplib';
 import { RESULTADO, T } from '@medireserva/mensajes';
-import { pool, tx, uno } from '../infra/db';
+import { pool, q, tx, uno } from '../infra/db';
 import { reloj } from '../infra/reloj';
 import { err } from '../infra/errores';
 import { encolarCorreo, enlaceWeb } from '../infra/notificador';
@@ -57,6 +57,18 @@ export class MfaController {
   }
 
   /** Solicitud de reinicio de MFA: exige la verificación de identidad registrada (S-84). */
+  /** Solicitudes pendientes de aprobación (las ve cualquier Administrador general). */
+  @Get('admin/mfa-reinicios')
+  async pendientes(@Req() req: Request) {
+    await exigirRol(req, ['admin_general'], 'Consulta de reinicios de MFA');
+    return q(
+      pool,
+      `SELECT a.id, o.correo AS objetivo, so.correo AS solicitante, a.motivo, a.documento_verificado AS documento
+       FROM aprobacion_mfa a JOIN usuario o ON o.id = a.objetivo_id JOIN usuario so ON so.id = a.solicitante_id
+       WHERE a.aprobada_en IS NULL ORDER BY a.creada_en`,
+    );
+  }
+
   @Post('admin/mfa-reinicios')
   @HttpCode(201)
   async solicitar(@Body() b: { usuarioId?: string; documento?: string; verificadoPor?: string; motivo?: string }, @Req() req: Request) {

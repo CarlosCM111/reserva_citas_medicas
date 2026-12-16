@@ -111,7 +111,10 @@ services:
     ports: ["3000:3000"]
     depends_on:
       api: { condition: service_healthy }
-    networks: [medireserva]
+    # Alias con guion: Chromium y Firefox fuerzan HTTPS para el nombre corto 'web' (lista HSTS precargada)
+    networks:
+      medireserva:
+        aliases: [medireserva-web]
 
   # Datos semilla de la sección 14.3 y reloj en 15/12/2026 10:00:00 (se ejecuta y termina)
   seed:

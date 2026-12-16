@@ -1,0 +1,17 @@
+{
+  "name": "@medireserva/e2e",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.11.0",
+    "@medireserva/mensajes": "0.1.0",
+    "@playwright/test": "1.66.0",
+    "@types/node": "^24.0.0",
+    "pg": "^8.16.0",
+    "@types/pg": "^8.15.0",
+    "typescript": "^5.9.3"
+  }
+}
