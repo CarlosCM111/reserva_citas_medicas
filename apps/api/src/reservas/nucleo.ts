@@ -9,6 +9,7 @@ import { Db, q, uno } from '../infra/db';
 import { parametrosVigentes } from '../infra/parametros';
 import { encolar } from '../infra/trabajos';
 import { uuid7 } from '../infra/util';
+import { reloj } from '../infra/reloj';
 import { programarRecordatorios } from './notificaciones';
 
 export interface TurnoDetalle {
@@ -64,9 +65,13 @@ export function ciudadZona(zona: string): string {
   return ES[ultima] ?? ultima;
 }
 
-/** "Cancelación gratuita hasta el 17/12/2026 a las 09:00" con PAR-10 en horas. */
-export function textoCancelacion(inicio: Date, par10Horas: number, zona: string): string {
+/**
+ * "Cancelación gratuita hasta el 17/12/2026 a las 09:00" con PAR-10 en horas. Si el plazo ya pasó
+ * (cita reservada con menos de PAR-10 de antelación), dice que no hay cancelación gratuita y qué se devuelve según PAR-11 (S-14, S-82).
+ */
+export function textoCancelacion(inicio: Date, par10Horas: number, zona: string, par11 = 100, ahora: Date = reloj.now()): string {
   const limite = new Date(inicio.getTime() - par10Horas * 3600_000);
+  if (limite.getTime() <= ahora.getTime()) return T.cancelacionGratuitaVencida(formatoFecha(limite, zona), formatoHora(limite, zona), Math.max(0, 100 - par11));
   return T.cancelacionGratuita(formatoFecha(limite, zona), formatoHora(limite, zona));
 }
 

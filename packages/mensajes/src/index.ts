@@ -183,6 +183,8 @@ export const T = {
   procesandoPago: 'Estamos procesando tu pago',
   // HU-5.1
   cancelacionGratuita: (fecha: string, hora: string) => `Cancelación gratuita hasta el ${fecha} a las ${hora}`,
+  cancelacionGratuitaVencida: (fecha: string, hora: string, devolucion: number) =>
+    `Sin cancelación gratuita: el plazo terminó el ${fecha} a las ${hora}. Si cancelas, ${devolucion > 0 ? `se devuelve el ${devolucion} % de lo pagado` : 'no hay reembolso'}`,
   avisoTresDS: (min: number) => `Tu banco puede pedirte una confirmación. Tendrás hasta ${min} minutos para hacerla`,
   pagoNoDisponible: (hora: string) => `El pago no está disponible por ahora. Tu turno sigue apartado hasta las ${hora}`,
   pagoParticular: 'Pago particular',

@@ -113,7 +113,7 @@ function vista(f: FilaCita, ahora: Date, pv: Record<string, any>) {
     cobertura: f.cobertura,
     reprogramaciones: f.reprogramaciones,
     tarjeta: f.ultimos4 ? formatoTarjeta(f.ultimos4) : null,
-    cancelacion: f.estado === 'Confirmada' ? textoCancelacion(f.inicio, par10, f.zona) : null,
+    cancelacion: f.estado === 'Confirmada' ? textoCancelacion(f.inicio, par10, f.zona, f.par11 ?? (pv['PAR-11'] as number), ahora) : null,
     plazo: f.plazo_respuesta ? `${formatoFecha(f.plazo_respuesta, f.zona)} ${formatoHora(f.plazo_respuesta, f.zona)}` : null,
     acciones,
     motivo: f.motivo_estado,
@@ -180,7 +180,7 @@ export async function pdfComprobante(f: FilaCita & { paciente: string }, pv: Rec
   if (f.cobertura !== 'particular') linea(`Copago: ${formatoCOP(f.monto)}`);
   if (!f.ultimos4 && f.monto === 0) linea(`Pago: ${T.pagoNoAplica}`);
   if (f.ultimos4) linea(`Tarjeta: ${formatoTarjeta(f.ultimos4)}`);
-  linea(`Política de cancelación: ${textoCancelacion(f.inicio, f.par10 ?? (pv['PAR-10'] as number), f.zona)}`);
+  linea(`Política de cancelación: ${textoCancelacion(f.inicio, f.par10 ?? (pv['PAR-10'] as number), f.zona, f.par11 ?? (pv['PAR-11'] as number))}`);
   linea(`Mis citas: ${enlaceWeb('/mis-citas')}`);
   return Buffer.from(await doc.save());
 }
@@ -195,7 +195,7 @@ registrarManejador('comprobante.enviar', async ({ citaId }: { citaId: string }) 
   if (!f || f.estado !== 'Confirmada') return;
   const { valores: pv } = await parametrosVigentes(pool);
   const pdf = await pdfComprobante(f, pv);
-  const cancelacion = textoCancelacion(f.inicio, f.par10 ?? (pv['PAR-10'] as number), f.zona);
+  const cancelacion = textoCancelacion(f.inicio, f.par10 ?? (pv['PAR-10'] as number), f.zona, f.par11 ?? (pv['PAR-11'] as number));
   const cuando = `${diaSemanaTexto(f.inicio, f.zona)} ${formatoFecha(f.inicio, f.zona)}, ${formatoHora(f.inicio, f.zona)}`;
   const texto = [
     `Hola ${f.paciente}:`,

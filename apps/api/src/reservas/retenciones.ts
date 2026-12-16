@@ -134,7 +134,7 @@ async function resumen(db: Db, r: Retencion, ahora: Date) {
     hora: formatoHora(t.inicio, t.zona),
     duracionMin: Math.round((t.fin.getTime() - t.inicio.getTime()) / 60000),
     monto: r.monto,
-    cancelacion: textoCancelacion(t.inicio, p['PAR-10'] as number, t.zona),
+    cancelacion: textoCancelacion(t.inicio, p['PAR-10'] as number, t.zona, p['PAR-11'] as number, ahora),
     segundosRestantes: restantes,
     venceA: formatoHora(r.vence_base, t.zona),
     aviso3DS: T.avisoTresDS(r.par31),
