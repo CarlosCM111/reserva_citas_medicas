@@ -211,6 +211,40 @@ describe('HU-2.5 Valores congelados al cambiar parámetros (V7) @inc2', () => {
     return retener(await sesion(correo), t);
   };
 
+  it('TC-2.5-10 (API) Conservar la ventana de cancelación congelada al subir PAR-10 y PAR-15 a 48 h @P1', async () => {
+    const [a, b] = await crearTurnos('Núñez', 'Sede Norte', 'Dermatología', ['2026-12-30T09:00', '2026-12-30T10:00']);
+    const ana = await sesion('ana@correo.com');
+    const x = await citaPagada(ana, a);
+    expect((await guardar({ 'PAR-10': 48, 'PAR-15': 48 })).body.mensaje).toBe(T.parametrosGuardados);
+    expect((await get(`/citas/${x.citaId}`, { token: ana })).body.cancelacion).toBe('Cancelación gratuita hasta el 29/12/2026 a las 09:00');
+    expect((await get('/mis-citas', { token: ana })).body.citas[0].cancelacion).toBe('Cancelación gratuita hasta el 29/12/2026 a las 09:00');
+    const luis = await sesion('luis@correo.com');
+    const y = await citaPagada(luis, b);
+    expect((await get(`/citas/${y.citaId}`, { token: luis })).body.cancelacion).toBe('Cancelación gratuita hasta el 28/12/2026 a las 10:00');
+    await guardar({ 'PAR-10': 24, 'PAR-15': 24 });
+  });
+
+  it('TC-2.5-13 (API) Conservar la ventana de un pago en verificación al subir PAR-08 (a) a 60 min @P1', async () => {
+    await fijarReloj('2026-12-15T09:59:50');
+    await enVerificacion('ana@correo.com', '2026-12-18T09:00', '10:00:00');
+    await fijarReloj('2026-12-15T10:05:00');
+    expect((await guardar({ 'PAR-08a': 60, 'PAR-04': 120 })).body.mensaje).toBe(T.parametrosGuardados);
+    await fijarReloj('2026-12-15T10:05:50');
+    await enVerificacion('luis@correo.com', '2026-12-18T10:00', '10:06:00');
+    expect((await sql(`SELECT ventana_min FROM pago ORDER BY creado_en`)).map((x) => x.ventana_min)).toEqual([30, 60]);
+    await fijarReloj('2026-12-15T10:29:59');
+    expect((await get('/mis-citas', { token: await sesion('ana@correo.com') })).body.citas[0]?.estadoVisible).toBe(T.pagoEnVerificacion);
+    await fijarReloj('2026-12-15T10:30:00');
+    const ana = await sesion('ana@correo.com');
+    expect((await get('/mis-citas', { token: ana })).body.citas.filter((c: any) => c.estadoVisible === T.pagoEnVerificacion)).toEqual([]);
+    expect((await get('/mis-citas?pestana=historial', { token: ana })).body.citas[0].estadoVisible).toBe(T.verificandoPago);
+    const l1 = await intentarRetener('luis@correo.com', '11:05:59');
+    expect(l1.status).toBe(409);
+    expect(l1.body.mensaje).toBe(T.pagoEnVerificacionBloquea(60));
+    expect((await intentarRetener('luis@correo.com', '11:06:00')).status).toBe(201);
+    await guardar({ 'PAR-08a': 30, 'PAR-04': 60 });
+  });
+
   it('TC-2.5-12 Conservar la ventana de un pago en verificación al bajar PAR-08 (a) a 15 min @P1', async () => {
     await fijarReloj('2026-12-15T09:59:50');
     await enVerificacion('ana@correo.com', '2026-12-18T09:00', '10:00:00');
