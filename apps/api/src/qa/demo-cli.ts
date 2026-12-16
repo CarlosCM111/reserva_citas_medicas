@@ -42,7 +42,17 @@ const BLOQUES = [
 (async () => {
   const t0 = Date.now();
   await migrar();
-  const r = await sembrar();
+  // Entorno de uso manual (compose.manual.yaml): la demo se carga una sola vez y luego los datos se conservan.
+  if (process.env.DEMO_SOLO_SI_VACIO === '1') {
+    const n = (await adminPool().query('SELECT count(*)::int AS n FROM usuario')).rows[0].n;
+    if (n > 0) {
+      await adminPool().query('UPDATE reloj_qa SET base_simulada = now(), base_real = now(), congelado = false WHERE id = 1');
+      console.log(JSON.stringify({ evento: 'demo_ya_cargada', usuarios: n }));
+      await Promise.all([adminPool().end(), pool.end(), redis.quit()]);
+      process.exit(0);
+    }
+  }
+  await sembrar();
   // Para uso manual el reloj sigue la hora real (la semilla de pruebas lo congela en 15/12/2026 10:00):
   // así "hoy" coincide con el calendario de quien lo usa y no se ofrecen turnos ya pasados.
   await adminPool().query('UPDATE reloj_qa SET base_simulada = now(), base_real = now(), congelado = false WHERE id = 1');
