@@ -1,6 +1,7 @@
 # MediReserva · entorno local y de QA de un solo comando (plan, sección 11.7.1)
 #   docker compose -f docker/compose.yaml up -d --build --wait
 #   docker compose -f docker/compose.yaml run --rm seed
+#   docker compose -f docker/compose.yaml run --rm demo   (datos de demostración con turnos publicados)
 # Las credenciales de este archivo son valores de prueba del entorno local (sin secretos reales).
 name: medireserva
 
@@ -124,6 +125,18 @@ services:
     environment:
       <<: *entorno-app
     command: ["node", "apps/api/dist/qa/seed-cli.js"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    networks: [medireserva]
+
+  # Entorno para uso manual: semilla 14.3 + horarios y turnos publicados en todas las sedes (se ejecuta y termina)
+  demo:
+    image: medireserva/api:qa
+    profiles: [demo]
+    environment:
+      <<: *entorno-app
+    command: ["node", "apps/api/dist/qa/demo-cli.js"]
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
