@@ -217,8 +217,9 @@ export async function crearRetencion(
     {
       const ahora = reloj.now();
       const { valores: p } = await parametrosVigentes(c);
-      // S-32: pago en verificación dentro de su ventana
-      const ventana = await pagoEnVerificacionVigente(c, s.usuarioId, ahora);
+      // S-32: pago en verificación dentro de su ventana. En una reprogramación la regla la aplica validarReprogramable:
+      // una cita Confirmada no se puede mover, pero una en Reprogramación requerida sí (AC-3.3-08, S-75)
+      const ventana = reprograma ? null : await pagoEnVerificacionVigente(c, s.usuarioId, ahora);
       if (ventana !== null) throw err.conflicto(T.pagoEnVerificacionBloquea(ventana), 'PAGO_EN_VERIFICACION');
 
       const actual = await retencionActivaDe(c, s.usuarioId, ahora);

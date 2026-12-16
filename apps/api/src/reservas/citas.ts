@@ -275,8 +275,11 @@ export class CitasController {
 
   /** HU-3.5 Agenda del día: el médico ve la suya; recepción y Admin. de sede, la de sus sedes. Sin datos de tarjeta. */
   @Get('agenda-dia')
-  async agendaDia(@Query('fecha') fecha: string, @Query('medicoId') medicoId: string, @Req() req: Request) {
+  async agendaDia(@Query('fecha') fecha: string, @Query('medicoId') medicoId: string, @Query('sedeId') sedeId: string, @Req() req: Request) {
     const s = await exigirRol(req, ['medico', 'recepcionista', 'admin_sede', 'admin_general'], 'Consulta de agenda del día');
+    // AC-3.5-03: pedir la agenda de una sede ajena responde 403 y queda auditado
+    if (sedeId !== undefined && (!esUuid(sedeId) || (s.rol !== 'admin_general' && s.rol !== 'medico' && !s.sedes.includes(sedeId))))
+      return denegar(s, 'Consulta de agenda del día', 'sede', sedeId);
     const ahora = reloj.now();
     const dia = fechaIsoValida(fecha) ? fecha : fechaSede(ahora);
     const ini = instanteSede(dia, '00:00');
@@ -290,7 +293,8 @@ export class CitasController {
     );
     const visibles = filas.filter((f) =>
       (s.rol === 'admin_general' ? true : s.rol === 'medico' ? f.medico_id === s.medicoId : s.sedes.includes(f.sede_id)) &&
-      (!esUuid(medicoId) || f.medico_id === medicoId),
+      (!esUuid(medicoId) || f.medico_id === medicoId) &&
+      (!esUuid(sedeId) || f.sede_id === sedeId),
     );
     const medicos = new Map<string, string>();
     for (const f of filas) if (s.rol === 'admin_general' || s.sedes.includes(f.sede_id)) medicos.set(f.medico_id, f.medico);

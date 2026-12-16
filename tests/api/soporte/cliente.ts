@@ -364,3 +364,42 @@ export async function fijarConvenio(epsNombre: string, especialidad: string, c: 
 }
 
 export const estadoTurno = async (id: string) => (await sql(`SELECT estado FROM turno WHERE id = $1`, [id]))[0].estado as string;
+
+// ---------------------------------------------------------------- V7: lectura de PDF y búsqueda
+
+/**
+ * Texto de un PDF generado con pdf-lib y fuentes estándar: infla los flujos y decodifica las
+ * cadenas hexadecimales de los operadores Tj (WinAnsi). Suficiente para verificar el comprobante.
+ */
+export async function textoPdf(pdf: Buffer): Promise<string> {
+  const { inflateSync } = await import('node:zlib');
+  const bruto = pdf.toString('latin1');
+  const partes: string[] = [];
+  const re = /stream\r?\n/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(bruto))) {
+    const ini = m.index + m[0].length;
+    const fin = bruto.indexOf('endstream', ini);
+    if (fin < 0) break;
+    const datos = Buffer.from(bruto.slice(ini, fin), 'latin1');
+    let contenido: string;
+    try {
+      contenido = inflateSync(datos).toString('latin1');
+    } catch {
+      contenido = datos.toString('latin1');
+    }
+    for (const h of contenido.matchAll(/<([0-9A-Fa-f]+)>\s*Tj/g)) {
+      const bytes = Buffer.from(h[1], 'hex');
+      partes.push(new TextDecoder('windows-1252').decode(bytes));
+    }
+    for (const t of contenido.matchAll(/\(((?:\\.|[^\\)])*)\)\s*Tj/g)) partes.push(t[1].replace(/\\(.)/g, '$1'));
+  }
+  return partes.join('\n');
+}
+
+/** Descarga el PDF del comprobante de una cita. */
+export async function comprobantePdf(token: string, citaId: string): Promise<Buffer> {
+  const r = await fetch(`${API}/citas/${citaId}/comprobante`, { headers: { authorization: `Bearer ${token}`, 'x-forwarded-for': '181.40.0.1' } });
+  if (r.status !== 200) throw new Error(`comprobante: ${r.status}`);
+  return Buffer.from(await r.arrayBuffer());
+}
