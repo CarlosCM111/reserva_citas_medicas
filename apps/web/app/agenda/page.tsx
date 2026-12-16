@@ -26,7 +26,7 @@ export default function AgendaDia() {
   if (denegado) return <Aviso>No tienes permisos para ver esta página</Aviso>;
   return (
     <>
-      <h1>Agenda de hoy</h1>
+      <h1>Agenda del día</h1>
       {yo?.rol === 'medico' && (
         <p>
           <a href="/agenda/bloqueos">Bloquear horarios</a>

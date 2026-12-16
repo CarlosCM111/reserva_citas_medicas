@@ -17,6 +17,8 @@ interface Cita {
   cancelacion: string | null;
   plazo: string | null;
   acciones: string[];
+  especialidadId: string;
+  sedeId: string;
 }
 interface Lista {
   pestana: string;
@@ -27,11 +29,62 @@ interface Lista {
   vacio: { mensaje: string; accion: string } | null;
 }
 
+const CANCELAR = ['Cancelar sin costo', 'Cancelar (sin reembolso)', 'Cancelar', 'Cancelar y recibir mi dinero'];
+const REPROGRAMAR = ['Reprogramar', 'Elegir nuevo turno'];
+
+/** HU-6.2: el monto a devolver se muestra antes de confirmar y se vuelve a comprobar al confirmar (AC-6.2-07). */
+function PanelCancelar({ cita, onListo, onCerrar }: { cita: Cita; onListo: (mensaje: string) => void; onCerrar: () => void }) {
+  const [cot, setCot] = useState<{ reembolso: number; texto: string } | null>(null);
+  const [aviso, setAviso] = useState('');
+  const [enviando, setEnviando] = useState(false);
+  useEffect(() => {
+    api.get<{ reembolso: number; texto: string; mensaje?: string }>(`/citas/${cita.id}/cancelacion`).then((r) => {
+      if (r.ok) setCot(r.body);
+      else setAviso(r.body?.mensaje ?? 'No se puede cancelar esta cita');
+    });
+  }, [cita.id]);
+  async function confirmar() {
+    if (!cot || enviando) return;
+    setEnviando(true);
+    const r = await api.post<{ mensaje?: string; reembolso?: number; texto?: string; codigo?: string }>(`/citas/${cita.id}/cancelar`, { montoMostrado: cot.reembolso });
+    setEnviando(false);
+    if (r.ok) return onListo(r.body.mensaje ?? 'Tu cita fue cancelada');
+    if (r.body?.codigo === 'COTIZACION_CAMBIO' && typeof r.body.reembolso === 'number') {
+      setCot({ reembolso: r.body.reembolso, texto: r.body.texto ?? '' });
+      return setAviso(r.body.mensaje ?? '');
+    }
+    setAviso(r.body?.mensaje ?? 'No pudimos cancelar la cita');
+  }
+  return (
+    <div role="dialog" aria-label="Cancelar cita" className="tarjeta">
+      {cot && <p data-testid="cotizacion">{cot.texto}</p>}
+      {aviso && (
+        <div className="aviso aviso-error" role="alert">
+          {aviso}
+        </div>
+      )}
+      <div className="acciones">
+        {cot && (
+          <button type="button" disabled={enviando} onClick={confirmar}>
+            {aviso ? 'Cancelar igual' : 'Confirmar cancelación'}
+          </button>
+        )}
+        <button type="button" className="secundario" onClick={onCerrar}>
+          No cancelar
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export default function MisCitas() {
   const { yo } = useSesion(['paciente']);
   const [pestana, setPestana] = useState<'proximas' | 'historial'>('proximas');
   const [pagina, setPagina] = useState(1);
   const [lista, setLista] = useState<Lista | null>(null);
+  const [cancelando, setCancelando] = useState<string | null>(null);
+  const [aviso, setAviso] = useState('');
+  const [version, setVersion] = useState(0);
 
   useEffect(() => {
     if (!yo) return;
@@ -39,12 +92,18 @@ export default function MisCitas() {
       if (r.status === 401) return irALogin();
       if (r.ok) setLista(r.body);
     });
-  }, [yo, pestana, pagina]);
+  }, [yo, pestana, pagina, version]);
 
   if (!yo) return <h1>Mis citas</h1>;
   return (
     <>
       <h1>Mis citas</h1>
+      <p>Hola {yo.nombres.split(' ')[0]}</p>
+      {aviso && (
+        <div className="aviso aviso-ok" role="status">
+          {aviso}
+        </div>
+      )}
       {lista?.vacio ? (
         <div className="tarjeta">
           <p>{lista.vacio.mensaje}</p>
@@ -92,12 +151,29 @@ export default function MisCitas() {
                   </p>
                   {c.acciones.length > 0 && (
                     <div className="acciones" aria-label="Acciones">
-                      {c.acciones.map((a) => (
-                        <button key={a} type="button" className="secundario" disabled title="Disponible en el siguiente incremento">
-                          {a}
-                        </button>
-                      ))}
+                      {c.acciones.map((a) =>
+                        REPROGRAMAR.includes(a) ? (
+                          <a key={a} className="boton secundario" href={`/buscar?reprogramar=${c.id}&especialidad=${c.especialidadId}&sede=${c.sedeId}`}>
+                            {a}
+                          </a>
+                        ) : (
+                          <button key={a} type="button" className="secundario" disabled={!CANCELAR.includes(a)} onClick={() => setCancelando(c.id)}>
+                            {a}
+                          </button>
+                        ),
+                      )}
                     </div>
+                  )}
+                  {cancelando === c.id && (
+                    <PanelCancelar
+                      cita={c}
+                      onCerrar={() => setCancelando(null)}
+                      onListo={(m) => {
+                        setCancelando(null);
+                        setAviso(m);
+                        setVersion((v) => v + 1);
+                      }}
+                    />
                   )}
                 </li>
               ))}

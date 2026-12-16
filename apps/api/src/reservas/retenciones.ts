@@ -15,7 +15,9 @@ import { actor, denegar, exigirRol, SesionActiva } from '../infra/sesion';
 import { esUuid, uuid7 } from '../infra/util';
 import { encolar, registrarManejador } from '../infra/trabajos';
 import { breaker } from '../infra/redis';
+import { infoEps } from './cobertura';
 import {
+  TurnoDetalle,
   liberarTurno,
   lineaResumen,
   mensajeRegla,
@@ -42,6 +44,12 @@ export interface Retencion {
   par31: number;
   monto: number;
   cobertura: string;
+  tarifa: number | null;
+  eps_id: string | null;
+  autorizacion: string | null;
+  eps_sin_respuesta: number;
+  eps_mensaje: string | null;
+  reprograma_cita_id: string | null;
   intentos_fallidos: number;
   mensaje: string | null;
   terminada_en: Date | null;
@@ -110,6 +118,7 @@ async function resumen(db: Db, r: Retencion, ahora: Date) {
   const cita = await uno<{ id: string; codigo: string; estado: string }>(db, 'SELECT id, codigo, estado FROM cita WHERE retencion_id = $1', [r.id]);
   const restantes = r.estado === 'activa' ? Math.max(0, Math.ceil((r.vence_base.getTime() - ahora.getTime()) / 1000)) : 0;
   const pasarelaAbierta = r.estado === 'activa' && (await breaker.abierto('pasarela'));
+  const cob = await infoEps(db, r, t, ahora);
   return {
     id: r.id,
     estado: r.estado,
@@ -128,7 +137,10 @@ async function resumen(db: Db, r: Retencion, ahora: Date) {
     segundosRestantes: restantes,
     venceA: formatoHora(r.vence_base, t.zona),
     aviso3DS: T.avisoTresDS(r.par31),
-    coberturas: [{ clave: 'particular', texto: T.pagoParticular }],
+    coberturas: cob.coberturas,
+    cobertura: r.cobertura,
+    eps: cob.eps,
+    reprogramaCitaId: r.reprograma_cita_id,
     intentosRestantes: Math.max(0, r.par09 - r.intentos_fallidos),
     pagoNoDisponible: pasarelaAbierta ? T.pagoNoDisponible(formatoHora(r.vence_base, t.zona)) : null,
     pagoEnCurso: !!vuelo,
@@ -148,58 +160,7 @@ export class RetencionesController {
     const s = await exigirRol(req, ['paciente'], 'Retención de turno', 'turno', b?.turnoId);
     if (!esUuid(b?.turnoId)) throw err.dato(T.turnoNoDisponible, 'TURNO');
     const turnoId = b.turnoId;
-    return tx(async (c) => {
-      const ahora = reloj.now();
-      const { valores: p } = await parametrosVigentes(c);
-      // S-32: pago en verificación dentro de su ventana
-      const ventana = await pagoEnVerificacionVigente(c, s.usuarioId, ahora);
-      if (ventana !== null) throw err.conflicto(T.pagoEnVerificacionBloquea(ventana), 'PAGO_EN_VERIFICACION');
-
-      const actual = await retencionActivaDe(c, s.usuarioId, ahora);
-      if (actual?.turno_id === turnoId) return { ...(await resumen(c, actual, ahora)), existente: true };
-      if (actual && (await pagoEnVuelo(c, actual.id))) throw err.conflicto(T.pagoEnCurso, 'PAGO_EN_CURSO');
-
-      const t = await turnoDetalle(c, turnoId, true);
-      if (!t) throw err.conflicto(T.turnoNoDisponible, 'TURNO');
-      if (t.estado === 'Retenido') {
-        const otra = await uno<Retencion>(c, `SELECT * FROM retencion WHERE turno_id = $1 AND estado = 'activa' FOR UPDATE`, [t.id]);
-        if (otra) await vencerSiCorresponde(c, otra, ahora);
-        t.estado = (await uno<{ estado: string }>(c, 'SELECT estado FROM turno WHERE id = $1', [t.id]))!.estado;
-      }
-      if (t.estado !== 'Libre' || (await turnoCerrado(c, t))) {
-        throw err.conflicto(T.turnoTomado, 'TURNO_TOMADO', { cercanos: await turnosCercanos(c, t, ahora) });
-      }
-      // S-68: revalidación de la antelación mínima y del horizonte
-      if (t.inicio.getTime() < ahora.getTime() + (p['PAR-04'] as number) * 60_000) throw err.conflicto(T.muyPronto, 'MUY_PRONTO');
-      const ultimo = await ultimoDiaReservable(c, ahora, t.zona);
-      if (fechaSede(t.inicio, t.zona) > ultimo) {
-        const [a, m, d] = ultimo.split('-');
-        throw err.conflicto(T.soloHasta(`${d}/${m}/${a}`), 'HORIZONTE');
-      }
-      const regla = await validarPaciente(c, s.usuarioId, t, ahora);
-      if (regla) throw err.conflicto(mensajeRegla(regla), `REGLA_${regla.clave.toUpperCase()}`);
-      const monto = await tarifaVigente(c, t.especialidad_id, t.sede_id, fechaSede(ahora, t.zona));
-      if (!monto) throw err.conflicto(T.turnoNoDisponible, 'SIN_TARIFA');
-
-      // PAR-06: la retención anterior sin pago en vuelo se libera
-      if (actual) {
-        await c.query(`UPDATE retencion SET estado = 'liberada', terminada_en = $2 WHERE id = $1`, [actual.id, ahora]);
-        await liberarTurno(c, actual.turno_id);
-      }
-      const id = uuid7(ahora.getTime());
-      const vence = new Date(ahora.getTime() + (p['PAR-01'] as number) * 60_000);
-      await c.query(
-        `INSERT INTO retencion (id, turno_id, paciente_id, creada_en, vence_base, par01, par07, par09, par31, monto)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
-        [id, t.id, s.usuarioId, ahora, vence, p['PAR-01'], p['PAR-07'], p['PAR-09'], p['PAR-31'], monto],
-      );
-      await c.query(`UPDATE turno SET estado = 'Retenido', version = version + 1 WHERE id = $1`, [t.id]);
-      await encolar(c, 'retencion.vencer', { id }, { ejecutarEn: vence, claveUnica: `retencion.vencer:${id}` });
-      await encolar(c, 'busqueda.invalidar', {});
-      await auditar(actor(s), { accion: 'Retención de turno', entidad: 'retencion', entidadId: id, sedeId: t.sede_id, despues: { turno: t.id, monto }, resultado: RESULTADO.exito }, c);
-      const r = (await uno<Retencion>(c, 'SELECT * FROM retencion WHERE id = $1', [id]))!;
-      return { ...(await resumen(c, r, ahora)), existente: false };
-    });
+    return tx((c) => crearRetencion(c, s, turnoId));
   }
 
   /** Resumen de la retención: solo su dueño (403 idéntico para ajenas e inexistentes). */
@@ -241,7 +202,74 @@ export class RetencionesController {
   }
 }
 
-async function propia(c: Db, s: SesionActiva, id: string, accion: string): Promise<Retencion> {
+/**
+ * Retiene un turno para el paciente (HU-4.2). Con `reprograma` se retiene el nuevo turno de una reprogramación
+ * (HU-6.3): la validación propia de la reprogramación reemplaza a la de PAR-05 y la suspensión (S-106).
+ */
+export async function crearRetencion(
+  c: Db,
+  s: SesionActiva,
+  turnoId: string,
+  reprograma?: { citaId: string; validar: (t: TurnoDetalle) => Promise<void> },
+) {
+    {
+      const ahora = reloj.now();
+      const { valores: p } = await parametrosVigentes(c);
+      // S-32: pago en verificación dentro de su ventana
+      const ventana = await pagoEnVerificacionVigente(c, s.usuarioId, ahora);
+      if (ventana !== null) throw err.conflicto(T.pagoEnVerificacionBloquea(ventana), 'PAGO_EN_VERIFICACION');
+
+      const actual = await retencionActivaDe(c, s.usuarioId, ahora);
+      if (actual?.turno_id === turnoId) return { ...(await resumen(c, actual, ahora)), existente: true };
+      if (actual && (await pagoEnVuelo(c, actual.id))) throw err.conflicto(T.pagoEnCurso, 'PAGO_EN_CURSO');
+
+      const t = await turnoDetalle(c, turnoId, true);
+      if (!t) throw err.conflicto(T.turnoNoDisponible, 'TURNO');
+      if (t.estado === 'Retenido') {
+        const otra = await uno<Retencion>(c, `SELECT * FROM retencion WHERE turno_id = $1 AND estado = 'activa' FOR UPDATE`, [t.id]);
+        if (otra) await vencerSiCorresponde(c, otra, ahora);
+        t.estado = (await uno<{ estado: string }>(c, 'SELECT estado FROM turno WHERE id = $1', [t.id]))!.estado;
+      }
+      if (t.estado !== 'Libre' || (await turnoCerrado(c, t))) {
+        throw err.conflicto(T.turnoTomado, 'TURNO_TOMADO', { cercanos: await turnosCercanos(c, t, ahora) });
+      }
+      // S-68: revalidación de la antelación mínima y del horizonte
+      if (t.inicio.getTime() < ahora.getTime() + (p['PAR-04'] as number) * 60_000) throw err.conflicto(T.muyPronto, 'MUY_PRONTO');
+      const ultimo = await ultimoDiaReservable(c, ahora, t.zona);
+      if (fechaSede(t.inicio, t.zona) > ultimo) {
+        const [a, m, d] = ultimo.split('-');
+        throw err.conflicto(T.soloHasta(`${d}/${m}/${a}`), 'HORIZONTE');
+      }
+      if (reprograma) await reprograma.validar(t);
+      else {
+        const regla = await validarPaciente(c, s.usuarioId, t, ahora);
+        if (regla) throw err.conflicto(mensajeRegla(regla), `REGLA_${regla.clave.toUpperCase()}`);
+      }
+      const monto = await tarifaVigente(c, t.especialidad_id, t.sede_id, fechaSede(ahora, t.zona));
+      if (!monto) throw err.conflicto(T.turnoNoDisponible, 'SIN_TARIFA');
+
+      // PAR-06: la retención anterior sin pago en vuelo se libera
+      if (actual) {
+        await c.query(`UPDATE retencion SET estado = 'liberada', terminada_en = $2 WHERE id = $1`, [actual.id, ahora]);
+        await liberarTurno(c, actual.turno_id);
+      }
+      const id = uuid7(ahora.getTime());
+      const vence = new Date(ahora.getTime() + (p['PAR-01'] as number) * 60_000);
+      await c.query(
+        `INSERT INTO retencion (id, turno_id, paciente_id, creada_en, vence_base, par01, par07, par09, par31, monto, tarifa, reprograma_cita_id)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$10,$11)`,
+        [id, t.id, s.usuarioId, ahora, vence, p['PAR-01'], p['PAR-07'], p['PAR-09'], p['PAR-31'], monto, reprograma?.citaId ?? null],
+      );
+      await c.query(`UPDATE turno SET estado = 'Retenido', version = version + 1 WHERE id = $1`, [t.id]);
+      await encolar(c, 'retencion.vencer', { id }, { ejecutarEn: vence, claveUnica: `retencion.vencer:${id}` });
+      await encolar(c, 'busqueda.invalidar', {});
+      await auditar(actor(s), { accion: 'Retención de turno', entidad: 'retencion', entidadId: id, sedeId: t.sede_id, despues: { turno: t.id, monto }, resultado: RESULTADO.exito }, c);
+      const r = (await uno<Retencion>(c, 'SELECT * FROM retencion WHERE id = $1', [id]))!;
+      return { ...(await resumen(c, r, ahora)), existente: false };
+    }
+}
+
+export async function propia(c: Db, s: SesionActiva, id: string, accion: string): Promise<Retencion> {
   const r = esUuid(id) ? await uno<Retencion>(c, 'SELECT * FROM retencion WHERE id = $1 FOR UPDATE', [id]) : undefined;
   if (!r || r.paciente_id !== s.usuarioId) return denegar(s, accion, 'retencion', id);
   return r;

@@ -149,3 +149,27 @@ export const MEDICOS_SIN_CUENTA = [
 
 /** Lista simulada de contraseñas comprometidas (puerto de k-anonimato). */
 export const CLAVES_COMPROMETIDAS = ['Password1234', 'Contrasena123', 'Qwerty123456', 'Colombia2026'];
+
+/** EPS y convenios (HU-2.3, HU-5.3). Ana está afiliada a EPS Andina y Luis a Salud Total. */
+export const EPS_SEMILLA: {
+  nombre: string;
+  afiliados: string[];
+  convenios: { especialidad: string; cubierta: boolean; tipo: 'porcentaje' | 'fijo'; valor: number; autorizacion: boolean }[];
+}[] = [
+  {
+    nombre: 'EPS Andina',
+    afiliados: ['ana@correo.com'],
+    convenios: [
+      { especialidad: 'Dermatología', cubierta: true, tipo: 'porcentaje', valor: 17.5, autorizacion: false },
+      { especialidad: 'Pediatría', cubierta: true, tipo: 'fijo', valor: 4500, autorizacion: false },
+    ],
+  },
+  {
+    nombre: 'Salud Total',
+    afiliados: ['luis@correo.com'],
+    convenios: [
+      { especialidad: 'Dermatología', cubierta: false, tipo: 'porcentaje', valor: 0, autorizacion: false },
+      { especialidad: 'Medicina general', cubierta: true, tipo: 'porcentaje', valor: 10, autorizacion: false },
+    ],
+  },
+];

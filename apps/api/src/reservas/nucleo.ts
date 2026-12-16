@@ -9,6 +9,7 @@ import { Db, q, uno } from '../infra/db';
 import { parametrosVigentes } from '../infra/parametros';
 import { encolar } from '../infra/trabajos';
 import { uuid7 } from '../infra/util';
+import { programarRecordatorios } from './notificaciones';
 
 export interface TurnoDetalle {
   id: string;
@@ -57,8 +58,10 @@ export function lineaResumen(t: TurnoDetalle, monto: number): string {
 }
 
 export function ciudadZona(zona: string): string {
-  const ultima = zona.split('/').pop() ?? zona;
-  return ultima.replace(/_/g, ' ');
+  const ultima = (zona.split('/').pop() ?? zona).replace(/_/g, ' ');
+  // Los identificadores IANA no llevan tildes: se muestran con la ortografía en español
+  const ES: Record<string, string> = { Bogota: 'Bogotá', Mexico: 'México', Panama: 'Panamá', Asuncion: 'Asunción', 'Sao Paulo': 'São Paulo' };
+  return ES[ultima] ?? ultima;
 }
 
 /** "Cancelación gratuita hasta el 17/12/2026 a las 09:00" con PAR-10 en horas. */
@@ -74,19 +77,27 @@ export type ReglaPaciente =
   | { clave: 'suspendida'; hasta: string };
 
 /** PAR-05 (a y b), solapamiento y suspensión por inasistencias (S-83, último día incluido). */
-export async function validarPaciente(db: Db, pacienteId: string, t: TurnoDetalle, ahora: Date): Promise<ReglaPaciente | null> {
+export async function validarPaciente(
+  db: Db,
+  pacienteId: string,
+  t: TurnoDetalle,
+  ahora: Date,
+  reprogramacion?: { citaId: string },
+): Promise<ReglaPaciente | null> {
   const { valores: p } = await parametrosVigentes(db);
   const activas = await q<{ inicio: Date; fin: Date; especialidad_id: string; zona: string }>(
     db,
     `SELECT tu.inicio, tu.fin, tu.especialidad_id, s.zona_iana AS zona FROM cita c JOIN turno tu ON tu.id = c.turno_id JOIN sede s ON s.id = tu.sede_id
-     WHERE c.paciente_id = $1 AND c.estado IN ('Confirmada','Reprogramación requerida') AND tu.inicio > $2`,
-    [pacienteId, ahora],
+     WHERE c.paciente_id = $1 AND c.estado IN ('Confirmada','Reprogramación requerida') AND tu.inicio > $2 AND c.id IS DISTINCT FROM $3`,
+    [pacienteId, ahora, reprogramacion?.citaId ?? null],
   );
-  if (activas.length >= (p['PAR-05a'] as number)) return { clave: 'maximo', n: p['PAR-05a'] as number };
+  // AC-6.3-05: al reprogramar no cuenta la propia cita, no aplica el máximo (la cita ya existe) ni la suspensión
+  if (!reprogramacion && activas.length >= (p['PAR-05a'] as number)) return { clave: 'maximo', n: p['PAR-05a'] as number };
   if (activas.some((a) => a.inicio < t.fin && a.fin > t.inicio)) return { clave: 'mismaHora' };
   const dia = fechaSede(t.inicio, t.zona);
   const mismas = activas.filter((a) => a.especialidad_id === t.especialidad_id && fechaSede(a.inicio, a.zona) === dia).length;
   if (mismas >= (p['PAR-05b'] as number)) return { clave: 'mismaEspecialidad', especialidad: t.especialidad };
+  if (reprogramacion) return null;
   const hoy = fechaSede(ahora, t.zona);
   const sus = await uno<{ hasta: string }>(
     db,
@@ -205,6 +216,11 @@ export async function confirmarCita(
       [id, codigo, d.turnoId, d.pacienteId, d.retencionId, d.monto, d.cobertura, p['PAR-10'], p['PAR-11'], p['PAR-14'], p['PAR-15'], JSON.stringify(p['PAR-16']), ahora],
     );
   }
+  // Cobertura EPS congelada en la retención (AC-2.3-03)
+  if (d.retencionId) {
+    await c.query(`UPDATE cita SET eps_id = r.eps_id, autorizacion = r.autorizacion, tarifa = r.tarifa FROM retencion r WHERE cita.id = $1 AND r.id = $2`, [id, d.retencionId]);
+  }
+  await programarRecordatorios(c, id, ahora);
   await encolar(c, 'comprobante.enviar', { citaId: id }, { claveUnica: `comprobante:${id}` });
   await encolar(c, 'busqueda.invalidar', {});
   return { id, codigo };

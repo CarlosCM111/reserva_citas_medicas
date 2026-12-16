@@ -90,7 +90,7 @@ export async function cerrarBd() {
 // ---------- Simuladores ----------
 export async function mensajesCanal(canal: 'sms' | 'voz' | 'whatsapp', numero?: string): Promise<{ numero: string; texto: string; codigo?: string; resultado: string }[]> {
   const r = await fetch(`${SIM}/control/${canal}/mensajes${numero ? `?numero=${encodeURIComponent(numero)}` : ''}`);
-  return r.json();
+  return (await r.json()) as any;
 }
 export async function modoCanal(canal: 'sms' | 'voz' | 'whatsapp', modo: 'ok' | 'caida' | 'timeout') {
   await fetch(`${SIM}/control/${canal}/modo`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ modo }) });
@@ -102,10 +102,16 @@ export interface Correo {
   Subject: string;
   To: { Address: string }[];
 }
-export async function correosPara(direccion: string): Promise<(Correo & { Text: string })[]> {
+export async function correosPara(direccion: string, minimo = 0): Promise<(Correo & { Text: string })[]> {
   await procesarTrabajos();
-  const r = await fetch(`${MAILPIT}/api/v1/search?query=${encodeURIComponent(`to:"${direccion}"`)}&limit=200`);
-  const j = (await r.json()) as { messages: Correo[] };
+  let j: { messages: Correo[] } = { messages: [] };
+  // Mailpit indexa con un pequeño retraso: se espera hasta 5 s a tener al menos `minimo` correos
+  for (let i = 0; i < 25; i++) {
+    const r = await fetch(`${MAILPIT}/api/v1/search?query=${encodeURIComponent(`to:"${direccion}"`)}&limit=200`);
+    j = (await r.json()) as { messages: Correo[] };
+    if ((j.messages?.length ?? 0) >= minimo) break;
+    await new Promise((x) => setTimeout(x, 200));
+  }
   const out: (Correo & { Text: string })[] = [];
   for (const m of j.messages ?? []) {
     const d = (await (await fetch(`${MAILPIT}/api/v1/message/${m.ID}`)).json()) as { Text: string };
@@ -303,10 +309,58 @@ export async function marcaSimulada(desfaseSeg = 0): Promise<number> {
 }
 
 /** Guarda parámetros como Administrador general (HU-2.5). */
-export async function cambiarParametros(cambios: Record<string, number>) {
+export async function cambiarParametros(cambios: Record<string, number | number[]>) {
   const laura = await sesion('laura@clinica.com');
   const v = (await get('/parametros', { token: laura })).body.version;
   const r = await put('/parametros', { version: v, cambios }, { token: laura });
   if (r.status !== 200) throw new Error(`parametros: ${r.status} ${JSON.stringify(r.body)}`);
   return r;
 }
+
+// ---------------------------------------------------------------- Incremento 3: EPS, cancelación y reprogramación
+
+export const simEps = {
+  control: (c: { modo?: 'activa' | 'inactiva' | 'sin_cobertura' | 'timeout' | 'caida'; documento?: string; modoDocumento?: string; demoraMs?: number }) => simPost('/control/eps', c),
+  async estado(): Promise<{ consultas: any[]; validaciones: any[]; anulaciones: any[] }> {
+    return (await fetch(`${SIM}/control/eps`)).json() as Promise<any>;
+  },
+};
+
+/** Abre o cierra un circuit breaker (por ejemplo "pasarela" o "eps:EPS Andina"). */
+export const breaker = (nombre: string, abrir: boolean, minutos = 60) => post('/qa/breaker', { nombre, abrir, minutos });
+
+/** Retiene y paga un turno: devuelve la cita confirmada. */
+export async function citaPagada(token: string, turnoId: string, numero = TARJETA.aprobada) {
+  const r = await retener(token, turnoId);
+  if (r.status !== 201) throw new Error(`retener: ${r.status} ${JSON.stringify(r.body)}`);
+  const p = await pagar(token, r.body.id, numero);
+  if (p.body.estado !== 'Aprobado') throw new Error(`pagar: ${p.status} ${JSON.stringify(p.body)}`);
+  const [c] = await sql(`SELECT id, codigo FROM cita WHERE retencion_id = $1`, [r.body.id]);
+  return { citaId: c.id as string, codigo: c.codigo as string, retencionId: r.body.id as string, pagoId: p.body.id as string };
+}
+
+/** Cita EPS confirmada: retiene, valida con la EPS (opcionalmente con autorización) y paga el copago o confirma con copago 0. */
+export async function citaEps(token: string, turnoId: string, autorizacion?: string) {
+  const r = await retener(token, turnoId);
+  const v = await post(`/retenciones/${r.body.id}/eps`, autorizacion ? { autorizacion } : {}, { token });
+  if (v.status !== 200 || v.body.cobertura === 'particular') throw new Error(`eps: ${v.status} ${JSON.stringify(v.body)}`);
+  if (v.body.monto === 0) await post(`/retenciones/${r.body.id}/confirmar`, {}, { token });
+  else await pagar(token, r.body.id);
+  const [c] = await sql(`SELECT id, codigo, monto FROM cita WHERE retencion_id = $1`, [r.body.id]);
+  return { citaId: c.id as string, codigo: c.codigo as string, monto: c.monto as number, retencionId: r.body.id as string };
+}
+
+/** Convenio por SQL (tipo porcentaje o fijo) para la EPS y especialidad dadas; reemplaza los existentes. */
+export async function fijarConvenio(epsNombre: string, especialidad: string, c: { tipo?: 'porcentaje' | 'fijo'; valor: number; cubierta?: boolean; autorizacion?: boolean }) {
+  await sql(
+    `DELETE FROM convenio_eps WHERE eps_id = (SELECT id FROM eps WHERE nombre = $1) AND especialidad_id = (SELECT id FROM especialidad WHERE nombre = $2)`,
+    [epsNombre, especialidad],
+  );
+  await sql(
+    `INSERT INTO convenio_eps (id, eps_id, especialidad_id, sede_id, cubierta, tipo, valor, requiere_autorizacion, vigente_desde, creado_en)
+     SELECT gen_random_uuid(), e.id, es.id, NULL, $3, $4, $5, $6, '2026-01-01', now() FROM eps e, especialidad es WHERE e.nombre = $1 AND es.nombre = $2`,
+    [epsNombre, especialidad, c.cubierta ?? true, c.tipo ?? 'porcentaje', c.valor, !!c.autorizacion],
+  );
+}
+
+export const estadoTurno = async (id: string) => (await sql(`SELECT estado FROM turno WHERE id = $1`, [id]))[0].estado as string;

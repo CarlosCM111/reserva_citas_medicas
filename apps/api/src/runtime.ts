@@ -9,6 +9,8 @@ import './reservas/retenciones';
 import './reservas/pagos';
 import './reservas/reembolsos';
 import './reservas/citas';
+import './reservas/notificaciones';
+import './reservas/cambios';
 
 export { procesarVencidos } from './infra/trabajos';
 export { reloj } from './infra/reloj';

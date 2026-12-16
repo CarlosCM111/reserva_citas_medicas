@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { T, msg } from '@medireserva/mensajes';
-import { auditoria, catalogo, cerrarBd, get, post, put, reiniciar, sesion, sql } from '../../soporte/cliente';
+import { auditoria, catalogo, cerrarBd, crearTurnos, get, idUsuario, post, put, reiniciar, sesion, sql } from '../../soporte/cliente';
 
 describe('HU-2.1 Sedes, especialidades, médicos e IP de sedes @inc1', () => {
   beforeEach(reiniciar);
@@ -84,6 +84,34 @@ describe('HU-2.1 Sedes, especialidades, médicos e IP de sedes @inc1', () => {
     }
   });
 
-  it.todo('TC-2.1-04 Impedir desactivar una sede con citas futuras (necesita citas: se ejecuta en el incremento 2)');
-  it.todo('TC-2.1-06 Impedir desactivar una especialidad con citas futuras (necesita citas: se ejecuta en el incremento 2)');
+  /** Citas Confirmadas futuras insertadas directamente (el flujo de pago se prueba en HU-5.2). */
+  async function citasConfirmadas(medico: string, sede: string, esp: string, n: number) {
+    const inicios = Array.from({ length: n }, (_, i) => `2026-12-${String(16 + Math.floor(i / 10)).padStart(2, '0')}T${String(8 + (i % 10)).padStart(2, '0')}:00`);
+    const ts = await crearTurnos(medico, sede, esp, inicios);
+    const ana = await idUsuario('ana@correo.com');
+    for (const [i, t] of ts.entries()) {
+      await sql(`UPDATE turno SET estado = 'Ocupado' WHERE id = $1`, [t]);
+      await sql(`INSERT INTO cita (id, codigo, turno_id, paciente_id, estado, monto, creada_en, confirmada_en, actualizada_en) VALUES (gen_random_uuid(), $1, $2, $3, 'Confirmada', 85000, now(), now(), now())`, [`MR-2026-9${String(i).padStart(5, '0')}`, t, ana]);
+    }
+  }
+
+  it('TC-2.1-04 Impedir desactivar una sede con citas futuras @P1', async () => {
+    await citasConfirmadas('Núñez', 'Sede Norte', 'Dermatología', 30);
+    const c = await catalogo();
+    const laura = await sesion('laura@clinica.com');
+    const r = await put(`/sedes/${c.sede('Sede Norte')}`, { activa: false }, { token: laura });
+    expect(r.status).toBe(409);
+    expect(r.body.mensaje).toBe('La sede tiene 30 citas futuras. Registra un cierre de sede primero');
+    expect((await sql(`SELECT activa FROM sede WHERE nombre = 'Sede Norte'`))[0].activa).toBe(true);
+  });
+
+  it('TC-2.1-06 Impedir desactivar una especialidad con citas futuras @P2', async () => {
+    await citasConfirmadas('Úsuga', 'Sede Norte', 'Pediatría', 4);
+    const c = await catalogo();
+    const laura = await sesion('laura@clinica.com');
+    const r = await put(`/especialidades/${c.esp('Pediatría')}`, { activa: false }, { token: laura });
+    expect(r.status).toBe(409);
+    expect(r.body.mensaje).toContain('La especialidad tiene 4 citas futuras');
+    expect((await sql(`SELECT activa FROM especialidad WHERE nombre = 'Pediatría'`))[0].activa).toBe(true);
+  });
 });

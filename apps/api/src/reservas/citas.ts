@@ -35,6 +35,7 @@ interface FilaCita {
   medico: string;
   medico_id: string;
   especialidad: string;
+  especialidad_id: string;
   sede: string;
   sede_id: string;
   direccion: string;
@@ -49,7 +50,7 @@ interface FilaCita {
 }
 
 const SQL_CITAS = `SELECT c.id, c.codigo, c.estado, c.monto, c.cobertura, c.par10, c.par11, c.par14, c.par15, c.reprogramaciones, c.plazo_respuesta, c.motivo_estado, c.paciente_id,
-    t.inicio, t.fin, m.nombre AS medico, m.id AS medico_id, e.nombre AS especialidad, s.nombre AS sede, s.id AS sede_id, s.direccion, s.zona_iana AS zona,
+    t.inicio, t.fin, m.nombre AS medico, m.id AS medico_id, e.nombre AS especialidad, e.id AS especialidad_id, s.nombre AS sede, s.id AS sede_id, s.direccion, s.zona_iana AS zona,
     p.estado AS pago_estado, p.ultimos4, p.verificacion_desde, p.ventana_min,
     r.estado AS reembolso_estado, r.monto AS reembolso_monto, r.manual AS reembolso_manual
   FROM cita c JOIN turno t ON t.id = c.turno_id JOIN medico m ON m.id = t.medico_id JOIN especialidad e ON e.id = t.especialidad_id JOIN sede s ON s.id = t.sede_id
@@ -72,6 +73,7 @@ function vista(f: FilaCita, ahora: Date, pv: Record<string, any>) {
   let detalle: string | null = null;
   let estadoVisible = f.estado;
   if (f.estado === 'Confirmada' && horas > 0) {
+    if (f.reprogramaciones > 0) etiqueta = T.reprogramada;
     if (horas >= par10) acciones.push(T.accionCancelarSinCosto);
     else acciones.push((f.par11 ?? (pv['PAR-11'] as number)) >= 100 ? T.accionCancelarSinReembolso : T.accionCancelar);
     if (f.reprogramaciones < (f.par14 ?? (pv['PAR-14'] as number)) && horas >= (f.par15 ?? (pv['PAR-15'] as number))) acciones.push(T.accionReprogramar);
@@ -96,6 +98,8 @@ function vista(f: FilaCita, ahora: Date, pv: Record<string, any>) {
     etiqueta,
     detalle,
     especialidad: f.especialidad,
+    especialidadId: f.especialidad_id,
+    sedeId: f.sede_id,
     medico: f.medico,
     sede: f.sede,
     direccion: f.direccion,
@@ -105,7 +109,9 @@ function vista(f: FilaCita, ahora: Date, pv: Record<string, any>) {
     titulo: `${f.especialidad} · ${formatoFecha(f.inicio, f.zona)} ${formatoHora(f.inicio, f.zona)}${f.estado === 'Expirada' ? ` · ${T.pagoDevuelto}` : ''}`,
     monto: f.monto,
     montoTexto: formatoCOP(f.monto),
-    estadoPago: f.pago_estado,
+    estadoPago: f.pago_estado ?? (f.monto === 0 && f.cobertura !== 'particular' ? T.pagoNoAplica : null),
+    cobertura: f.cobertura,
+    reprogramaciones: f.reprogramaciones,
     tarjeta: f.ultimos4 ? formatoTarjeta(f.ultimos4) : null,
     cancelacion: f.estado === 'Confirmada' ? textoCancelacion(f.inicio, par10, f.zona) : null,
     plazo: f.plazo_respuesta ? `${formatoFecha(f.plazo_respuesta, f.zona)} ${formatoHora(f.plazo_respuesta, f.zona)}` : null,
@@ -171,6 +177,8 @@ export async function pdfComprobante(f: FilaCita & { paciente: string }, pv: Rec
   linea(`Fecha y hora: ${diaSemanaTexto(f.inicio, f.zona)} ${formatoFecha(f.inicio, f.zona)}, ${formatoHora(f.inicio, f.zona)} (hora de Bogotá)`);
   linea(`Valor pagado: ${formatoCOP(f.monto)}`);
   linea(`Cobertura: ${f.cobertura === 'particular' ? 'Particular' : f.cobertura}`);
+  if (f.cobertura !== 'particular') linea(`Copago: ${formatoCOP(f.monto)}`);
+  if (!f.ultimos4 && f.monto === 0) linea(`Pago: ${T.pagoNoAplica}`);
   if (f.ultimos4) linea(`Tarjeta: ${formatoTarjeta(f.ultimos4)}`);
   linea(`Política de cancelación: ${textoCancelacion(f.inicio, f.par10 ?? (pv['PAR-10'] as number), f.zona)}`);
   linea(`Mis citas: ${enlaceWeb('/mis-citas')}`);
@@ -196,6 +204,7 @@ registrarManejador('comprobante.enviar', async ({ citaId }: { citaId: string }) 
     `${f.medico} · ${f.especialidad} · ${f.sede}, ${f.direccion}`,
     `${cuando} (hora de Bogotá)`,
     `Valor pagado: ${formatoCOP(f.monto)}${f.ultimos4 ? ` con la tarjeta ${formatoTarjeta(f.ultimos4)}` : ''}`,
+    ...(f.cobertura !== 'particular' ? [`Cobertura: ${f.cobertura} · Copago: ${formatoCOP(f.monto)}`] : []),
     cancelacion,
     '',
     `Mis citas: ${enlaceWeb('/mis-citas')}`,

@@ -26,7 +26,6 @@ test.describe('HU-4.2 Retener el turno mientras se paga', { tag: ['@HU-4.2', '@i
     const ctx = await browser.newContext();
     const otro = await ctx.newPage();
     await buscar(otro);
-    await otro.locator('summary', { hasText: '18/12/2026' }).click();
     await expect(otro.getByRole('button', { name: '10:00 Disponible' })).toBeVisible();
     await expect(otro.getByRole('button', { name: '09:00 Disponible' })).toHaveCount(0);
     expect(Date.now() - t0).toBeLessThanOrEqual(5000);
@@ -51,9 +50,8 @@ test.describe('HU-4.2 Retener el turno mientras se paga', { tag: ['@HU-4.2', '@i
     await expect(page.getByText(T.procesandoPago)).toBeVisible();
     const b = await context.newPage();
     await buscar(b);
-    await b.locator('summary', { hasText: '18/12/2026' }).click();
     await b.getByRole('button', { name: '10:00 Disponible' }).click();
-    await expect(b.getByRole('alert')).toContainText('Tienes un pago en curso. Espera su resultado');
+    await expect(b.locator('.aviso[role=alert]')).toContainText('Tienes un pago en curso. Espera su resultado');
     expect((await sql(`SELECT estado FROM retencion`))[0].estado).toBe('activa');
   });
 
@@ -64,15 +62,13 @@ test.describe('HU-4.2 Retener el turno mientras se paga', { tag: ['@HU-4.2', '@i
     await expect(page.getByRole('heading', { name: 'Banco de pruebas' })).toBeVisible();
     const b = await context.newPage();
     await buscar(b);
-    await b.locator('summary', { hasText: '18/12/2026' }).click();
     await b.getByRole('button', { name: '10:00 Disponible' }).click();
-    await expect(b.getByRole('alert')).toContainText('Tienes un pago en curso. Espera su resultado');
+    await expect(b.locator('.aviso[role=alert]')).toContainText('Tienes un pago en curso. Espera su resultado');
     expect((await sql(`SELECT estado FROM retencion`))[0].estado).toBe('activa');
   });
 
   test('TC-4.2-13 El visitante elige el turno, inicia sesión y queda retenido a su nombre', { tag: ['@TC-4.2-13', '@P1'] }, async ({ page }) => {
     await buscar(page);
-    await page.locator('summary', { hasText: '18/12/2026' }).click();
     await page.getByRole('button', { name: '09:00 Disponible' }).click();
     await page.waitForURL(/\/login/);
     await page.getByLabel('Correo electrónico').fill('ana@correo.com');
@@ -90,7 +86,7 @@ test.describe('HU-4.2 Retener el turno mientras se paga', { tag: ['@HU-4.2', '@i
     const b = await context.newPage();
     await elegir(b, '10:00');
     await pagarEnPantalla(page, TARJETA.aprobada);
-    await expect(page.getByRole('alert').filter({ hasText: 'Esta reserva ya no está activa' })).toContainText('Esta reserva ya no está activa. Continúa con tu turno de las 10:00');
+    await expect(page.locator('.aviso[role=alert]').filter({ hasText: 'Esta reserva ya no está activa' })).toContainText('Esta reserva ya no está activa. Continúa con tu turno de las 10:00');
     expect((await pasarela.estado()).creadas).toBe(0);
   });
 

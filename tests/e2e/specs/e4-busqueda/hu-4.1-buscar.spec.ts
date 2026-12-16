@@ -50,7 +50,7 @@ test.describe('HU-4.1 Buscar turnos disponibles', { tag: ['@HU-4.1', '@inc2'] },
     await crearTurnos('Núñez', 'Sede Norte', 'Dermatología', ['2026-12-16T09:00']);
     await apiQa('POST', '/qa/busqueda-caida', { caida: true });
     await buscar(page);
-    await expect(page.getByRole('alert')).toContainText('No pudimos cargar los turnos. Inténtalo de nuevo');
+    await expect(page.locator('.aviso[role=alert]').filter({ hasText: 'No pudimos cargar' })).toContainText('No pudimos cargar los turnos. Inténtalo de nuevo');
     await expect(page.getByText(/no hay turnos/i)).toHaveCount(0);
     await apiQa('POST', '/qa/busqueda-caida', { caida: false });
     await page.getByRole('button', { name: 'Reintentar' }).click();

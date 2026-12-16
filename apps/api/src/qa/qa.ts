@@ -15,6 +15,22 @@ import { config } from '../config';
 import { sembrar } from './seed';
 import { PERSONAS } from './datos-semilla';
 
+/**
+ * Ejecuta los trabajos vencidos y espera a que no quede ninguno vencido: el worker puede haber tomado
+ * alguno a la vez (SKIP LOCKED) y la prueba debe ver su efecto al volver de /qa/reloj.
+ */
+async function procesarYEsperar(): Promise<number> {
+  let n = 0;
+  const limite = Date.now() + 20_000;
+  for (;;) {
+    n += await procesarVencidos();
+    await reloj.refrescar(pool);
+    const r = await uno<{ n: number }>(pool, `SELECT count(*)::int n FROM trabajo WHERE estado = 'pendiente' AND ejecutar_en <= $1`, [reloj.now()]);
+    if (!r?.n || Date.now() > limite) return n;
+    await new Promise((ok) => setTimeout(ok, 100));
+  }
+}
+
 async function estadoReloj() {
   await reloj.refrescar(pool);
   const ahora = reloj.now();
@@ -55,14 +71,14 @@ export class QaController {
        ON CONFLICT (id) DO UPDATE SET base_simulada = $1, base_real = now(), congelado = COALESCE($2, reloj_qa.congelado)`,
       [destino, congelado ?? null],
     );
-    const ejecutados = await procesarVencidos();
+    const ejecutados = await procesarYEsperar();
     return { ...(await estadoReloj()), trabajosEjecutados: ejecutados };
   }
 
   @Post('trabajos/procesar')
   @HttpCode(200)
   async procesar() {
-    return { trabajosEjecutados: await procesarVencidos() };
+    return { trabajosEjecutados: await procesarYEsperar() };
   }
 
   /** Vacía y vuelve a sembrar todo el entorno (datos, reloj, límites y circuit breakers). */
@@ -80,16 +96,28 @@ export class QaController {
   /** Abre o cierra un circuit breaker (por ejemplo verificador:sms) para simular un proveedor caído. */
   @Post('breaker')
   @HttpCode(200)
-  async breaker(@Body() b: { nombre: string; abrir: boolean }) {
+  async breaker(@Body() b: { nombre: string; abrir: boolean; minutos?: number }) {
     const k = `cb:${b.nombre}`;
-    await redis.del(k);
+    await redis.del(k, `${k}:hasta`);
     if (b.abrir) {
       await reloj.refrescar(pool);
       const t = reloj.now().getTime();
       for (let i = 0; i < 5; i++) await redis.zadd(k, t, `${t}-${i}`);
       await redis.expire(k, 3600);
+      // Queda abierto hasta que se cierre o pasen los minutos indicados (60 por defecto, en hora simulada)
+      await redis.set(`${k}:hasta`, String(t + (b.minutos ?? 60) * 60_000), 'EX', 86400);
     }
     return { nombre: b.nombre, abierto: b.abrir };
+  }
+
+  /** Inyecta un fallo en un punto del servidor (TC-6.3-03: error durante el intercambio de la reprogramación). */
+  @Post('fallo')
+  @HttpCode(200)
+  async fallo(@Body() b: { punto: string; activo: boolean }) {
+    if (!/^[a-z_]{3,40}$/.test(b?.punto ?? '')) throw err.dato('Punto inválido');
+    if (b.activo) await redis.set(`qa:fallo:${b.punto}`, '1', 'EX', 600);
+    else await redis.del(`qa:fallo:${b.punto}`);
+    return { punto: b.punto, activo: !!b.activo };
   }
 
   /** Simula la caída del servicio de disponibilidad (TC-4.1-12): la búsqueda responde 503. */

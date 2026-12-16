@@ -120,6 +120,8 @@ registrarManejador('reembolso.ejecutar', async ({ id }: { id: string }, ctx) => 
         : new Date(momento.getTime() + 48 * 3600_000);
     await c.query(`UPDATE reembolso SET intentos = $2, proxima_ejecucion = $3 WHERE id = $1`, [id, intentos, prox]);
     await encolar(c, 'reembolso.ejecutar', { id }, { ejecutarEn: prox, claveUnica: `reembolso.ejecutar:${id}:${intentos}` });
+    // TC-5.5-20: tras el primer intento fallido el paciente sabe que la devolución sigue en curso
+    if (intentos === 1) await avisar(c, pago.paciente_id, T.asuntoDevolucion, T.procesandoDevolucion(formatoCOP(r.monto)));
   });
 });
 

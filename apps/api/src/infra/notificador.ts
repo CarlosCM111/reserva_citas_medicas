@@ -26,6 +26,27 @@ export async function encolarCorreo(db: Db, correo: Correo) {
   await encolar(db, 'correo.enviar', correo);
 }
 
+/** Envío inmediato (lo usan los manejadores que registran cada intento, HU-8.3). */
+export async function enviarCorreoDirecto(c: Correo) {
+  await transporte.sendMail({
+    from: 'MediReserva <no-responder@medireserva.co>',
+    to: c.para,
+    subject: c.asunto,
+    text: c.texto,
+    html: c.html,
+  });
+}
+
+export async function enviarWhatsappDirecto(m: { numero: string; texto: string }) {
+  const r = await fetch(`${config.simuladoresUrl}/whatsapp/enviar`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(m),
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!r.ok) throw new Error(`WhatsApp respondió ${r.status}`);
+}
+
 registrarManejador('correo.enviar', async (c: Correo) => {
   await transporte.sendMail({
     from: 'MediReserva <no-responder@medireserva.co>',

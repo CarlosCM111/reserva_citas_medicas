@@ -22,6 +22,9 @@ export const breaker = {
   async abierto(nombre: string, umbral = 5, ventanaMs = 60_000): Promise<boolean> {
     const ahora = reloj.now().getTime();
     const k = `cb:${nombre}`;
+    // Apertura forzada hasta un instante (simulación de caída prolongada en QA)
+    const hasta = Number(await redis.get(`${k}:hasta`));
+    if (hasta && hasta > ahora) return true;
     await redis.zremrangebyscore(k, 0, ahora - ventanaMs);
     return (await redis.zcard(k)) >= umbral;
   },
@@ -31,6 +34,6 @@ export const breaker = {
     await redis.expire(`cb:${nombre}`, 3600);
   },
   async exito(nombre: string) {
-    await redis.del(`cb:${nombre}`);
+    await redis.del(`cb:${nombre}`, `cb:${nombre}:hasta`);
   },
 };

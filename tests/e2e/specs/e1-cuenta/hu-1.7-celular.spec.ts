@@ -1,5 +1,6 @@
 import { T } from '@medireserva/mensajes';
 import { test, expect, qa, sql, mensajes, iniciarSesion, revisarAxe } from '../../fixtures/entorno';
+import { buscar, crearTurnos, pagarEnPantalla, TARJETA } from '../../fixtures/reservas';
 import type { Page } from '@playwright/test';
 
 const CEL = '+573001234567';
@@ -78,13 +79,19 @@ test.describe('HU-1.7 Verificar el celular', { tag: ['@HU-1.7', '@inc1'] }, () =
   });
 
   test('TC-1.7-09 Activar la cuenta con celular sin verificar si SMS y voz están caídos', { tag: ['@TC-1.7-09', '@P1'] }, async ({ page }) => {
-    test.info().annotations.push({ type: 'diferido', description: 'El paso 2 (retener y pagar un turno) se completa en el incremento 2 con la reserva' });
+    await crearTurnos('Núñez', 'Sede Norte', 'Dermatología', ['2026-12-16T09:00']);
     await qa.breaker('verificador:sms', true);
     await qa.breaker('verificador:voz', true);
     await iniciarSesion(page, 'marta@correo.com');
     await expect(page.getByText(T.proveedorCaido)).toBeVisible();
     await expect(page.getByText(T.sinVerificar)).toBeVisible();
     expect((await sql(`SELECT estado_celular FROM usuario WHERE correo = 'marta@correo.com'`))[0].estado_celular).toBe('sin_verificar');
+    // Paso 2: la reserva funciona con el celular sin verificar
+    await buscar(page);
+    await page.getByRole('button', { name: '09:00 Disponible' }).click();
+    await page.waitForURL(/\/reserva\//);
+    await pagarEnPantalla(page, TARJETA.aprobada);
+    await expect(page.getByRole('heading', { name: 'Cita confirmada' })).toBeVisible();
     await page.goto('/cuenta');
     await page.getByRole('checkbox', { name: 'WhatsApp' }).click();
     await expect(page.locator('.aviso-error')).toHaveText(T.verificaCelularWhatsapp);

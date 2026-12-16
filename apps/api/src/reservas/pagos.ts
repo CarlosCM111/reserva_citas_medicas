@@ -420,6 +420,8 @@ export class PagosController {
     const pre = await tx(async (c) => {
       const r = esUuid(id) ? await uno<Retencion>(c, 'SELECT * FROM retencion WHERE id = $1 FOR UPDATE', [id]) : undefined;
       if (!r || r.paciente_id !== s.usuarioId) return denegar(s, 'Pago de cita', 'retencion', id);
+      // La retención de una reprogramación no se paga: conserva el pago original (S-42)
+      if (r.reprograma_cita_id) throw err.conflicto(T.conflicto, 'REPROGRAMACION');
       const repetido = await uno<Pago>(c, 'SELECT * FROM pago WHERE llave_idempotencia = $1', [llave]);
       if (repetido) {
         if (repetido.paciente_id !== s.usuarioId) return denegar(s, 'Pago de cita', 'pago', repetido.id);

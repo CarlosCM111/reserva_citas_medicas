@@ -1,4 +1,4 @@
-/** Incremento 2: búsqueda, retención, pago, conciliación, reembolsos, calendario, mis citas y comprobante. */
+/** Incrementos 2 y 3: búsqueda, retención, pago, conciliación, reembolsos, calendario, mis citas y comprobante. */
 import { Module } from '@nestjs/common';
 import { BusquedaController } from './busqueda';
 import { RetencionesController } from './retenciones';
@@ -6,8 +6,11 @@ import { PagosController } from './pagos';
 import { ReembolsosController } from './reembolsos';
 import { CalendarioController } from './calendario';
 import { CitasController } from './citas';
+import { EpsController } from './eps';
+import { CambiosController } from './cambios';
+import { NotificacionesController } from './notificaciones';
 
 @Module({
-  controllers: [BusquedaController, RetencionesController, PagosController, ReembolsosController, CalendarioController, CitasController],
+  controllers: [BusquedaController, RetencionesController, PagosController, ReembolsosController, CalendarioController, CitasController, EpsController, CambiosController, NotificacionesController],
 })
 export class ReservasModule {}

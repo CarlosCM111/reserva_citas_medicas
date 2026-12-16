@@ -7,7 +7,7 @@ import { instanteSede, parametrosPorDefecto, sumarDias, fechaSede } from '@medir
 import { adminPool } from '../infra/db';
 import { uuid7 } from '../infra/util';
 import { OPCIONES_ARGON } from '../identidad/registro';
-import { ESPECIALIDADES, FESTIVOS, MANTENIMIENTO, MEDICOS_SIN_CUENTA, PERSONAS, RELOJ_INICIAL, SEDES, TARIFAS } from './datos-semilla';
+import { EPS_SEMILLA, ESPECIALIDADES, FESTIVOS, MANTENIMIENTO, MEDICOS_SIN_CUENTA, PERSONAS, RELOJ_INICIAL, SEDES, TARIFAS } from './datos-semilla';
 import { config } from '../config';
 
 const TABLAS = [
@@ -39,7 +39,7 @@ const TABLAS = [
 ];
 
 /** Tablas que agregan los incrementos siguientes (se vacían si existen). */
-export const TABLAS_EXTRA: string[] = ['conciliacion', 'notificacion', 'reembolso', 'evento_pasarela', 'pago', 'cita', 'retencion', 'suspension', 'bloqueo', 'cierre_sede'];
+export const TABLAS_EXTRA: string[] = ['anulacion_eps', 'convenio_eps', 'eps', 'conciliacion', 'notificacion', 'reembolso', 'evento_pasarela', 'pago', 'cita', 'retencion', 'suspension', 'bloqueo', 'cierre_sede'];
 
 export async function sembrar(): Promise<{ reloj: string }> {
   const db = adminPool();
@@ -124,6 +124,20 @@ export async function sembrar(): Promise<{ reloj: string }> {
       if (p.medico) await crearMedico(c, p.medico, sedeId, espId, id);
     }
     for (const m of MEDICOS_SIN_CUENTA) await crearMedico(c, m, sedeId, espId, null);
+
+    // EPS y convenios (HU-2.3): EPS Andina cubre Dermatología al 17,5 % en todas las sedes; Salud Total no cubre Dermatología
+    for (const e of EPS_SEMILLA) {
+      const epsId = uuid7();
+      await c.query('INSERT INTO eps (id, nombre) VALUES ($1,$2)', [epsId, e.nombre]);
+      for (const v of e.convenios) {
+        await c.query(
+          `INSERT INTO convenio_eps (id, eps_id, especialidad_id, sede_id, cubierta, tipo, valor, requiere_autorizacion, vigente_desde, creado_en)
+           VALUES ($1,$2,$3,NULL,$4,$5,$6,$7,'2026-01-01',$8)`,
+          [uuid7(), epsId, espId[v.especialidad], v.cubierta, v.tipo, v.valor, v.autorizacion, ahora],
+        );
+      }
+      for (const correo of e.afiliados) await c.query('UPDATE usuario SET eps_id = $1 WHERE correo = $2', [epsId, correo]);
+    }
 
     // Procesos programados recurrentes (sección 9)
     const manana = sumarDias(fechaSede(ahora), 1);

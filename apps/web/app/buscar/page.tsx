@@ -90,6 +90,13 @@ export default function Buscar() {
 
   async function retener(turnoId: string) {
     setRetencion(null);
+    // HU-6.3: en una reprogramación se retiene el nuevo turno para la cita existente
+    const rep = parametro('reprogramar');
+    if (rep) {
+      const x = await api.post<{ id: string; mensaje?: string; cercanos?: { id: string; fecha: string; hora: string }[] }>(`/citas/${rep}/reprogramacion/retener`, { turnoId });
+      if (x.ok) return window.location.assign(`/reprogramar/${rep}/${x.body.id}`);
+      return setRetencion({ mensaje: x.body?.mensaje ?? 'No pudimos apartar el turno', cercanos: x.body?.cercanos });
+    }
     const r = await api.post<{ id: string; mensaje?: string; cercanos?: { id: string; fecha: string; hora: string }[] }>('/retenciones', { turnoId });
     if (r.status === 401) {
       const u = new URL(window.location.href);
@@ -110,6 +117,11 @@ export default function Buscar() {
   return (
     <>
       <h1>Buscar turnos</h1>
+      {hidratado && parametro('reprogramar') && (
+        <p className="aviso aviso-info" role="status">
+          Elige el nuevo turno para tu cita (misma sede y especialidad)
+        </p>
+      )}
       <form
         aria-label="Buscar turnos"
         onSubmit={(ev) => {

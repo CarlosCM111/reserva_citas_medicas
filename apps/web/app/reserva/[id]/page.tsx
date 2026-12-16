@@ -18,6 +18,18 @@ interface Resumen {
   venceA: string;
   aviso3DS: string;
   coberturas: { clave: string; texto: string }[];
+  cobertura: string;
+  eps: {
+    nombre: string;
+    validaremos: string;
+    requiereAutorizacion: boolean;
+    seleccionada: boolean;
+    copago: number | null;
+    copagoTexto: string | null;
+    mensaje: string | null;
+    puedeReintentar: boolean;
+    particular: string;
+  } | null;
   intentosRestantes: number;
   pagoNoDisponible: string | null;
   pagoEnCurso: boolean;
@@ -41,6 +53,9 @@ export default function Reserva({ params }: { params: Promise<{ id: string }> })
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState('');
   const [cercanos, setCercanos] = useState<{ id: string; fecha: string; hora: string }[]>([]);
+  const [elegida, setElegida] = useState<'particular' | 'eps' | null>(null);
+  const [autorizacion, setAutorizacion] = useState('');
+  const [validando, setValidando] = useState(false);
   const llave = useRef<string | null>(null);
 
   const cargar = useCallback(async () => {
@@ -86,8 +101,9 @@ export default function Reserva({ params }: { params: Promise<{ id: string }> })
     setError('');
     setCercanos([]);
     setEnviando(true);
-    llave.current ??= crypto.randomUUID();
     try {
+      // randomUUID solo existe en contextos seguros (HTTPS o localhost); getRandomValues funciona en todos
+      llave.current ??= Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
       const tk = await fetch('/banco/pasarela/tokens', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ numero, vence, cvv }) });
       if (!tk.ok) {
         setError('Revisa los datos de la tarjeta');
@@ -114,6 +130,42 @@ export default function Reserva({ params }: { params: Promise<{ id: string }> })
     }
   }
 
+  /** HU-5.3: la validación usa siempre el documento de la cuenta; el cliente no envía ningún documento. */
+  async function usarEps() {
+    if (validando) return;
+    setError('');
+    setValidando(true);
+    try {
+      const x = await api.post<Resumen & { mensaje?: string }>(`/retenciones/${id}/eps`, autorizacion ? { autorizacion } : {});
+      if (x.status === 401) return irALogin();
+      if (x.ok) setR(x.body);
+      else setError(x.body?.mensaje ?? 'No pudimos validar tu EPS');
+    } finally {
+      setValidando(false);
+    }
+  }
+
+  async function comoParticular() {
+    setError('');
+    const x = await api.post<Resumen & { mensaje?: string }>(`/retenciones/${id}/particular`);
+    if (x.ok) {
+      setR(x.body);
+      setElegida('particular');
+    } else setError(x.body?.mensaje ?? 'No pudimos cambiar la cobertura');
+  }
+
+  async function confirmarSinPago() {
+    setError('');
+    setEnviando(true);
+    try {
+      const x = await api.post<Resumen & { mensaje?: string }>(`/retenciones/${id}/confirmar`);
+      if (x.ok) setR(x.body);
+      else setError(x.body?.mensaje ?? 'No pudimos confirmar la cita');
+    } finally {
+      setEnviando(false);
+    }
+  }
+
   async function soltar(destino: string) {
     const x = await api.del<{ estado: string; mensaje?: string }>(`/retenciones/${id}`);
     if (!x.ok) return setError(x.body?.mensaje ?? 'No pudimos liberar el turno');
@@ -132,7 +184,10 @@ export default function Reserva({ params }: { params: Promise<{ id: string }> })
   const confirmada = r.cita?.estado === 'Confirmada';
   const verificacion = r.pago?.estado === 'En verificación';
   const activa = r.estado === 'activa';
-  const formulario = activa && !r.pagoEnCurso && !confirmada;
+  const conEps = r.cobertura !== 'particular';
+  const opcion = elegida ?? (conEps || r.eps?.mensaje ? 'eps' : 'particular');
+  const copagoCero = conEps && r.eps?.copago === 0;
+  const formulario = activa && !r.pagoEnCurso && !confirmada && (opcion === 'particular' ? !conEps : conEps && !copagoCero);
 
   return (
     <>
@@ -158,7 +213,7 @@ export default function Reserva({ params }: { params: Promise<{ id: string }> })
       )}
       {!activa && !confirmada && !verificacion && (
         <div className="aviso aviso-error" role="alert">
-          <p>{r.mensaje ?? 'Esta reserva ya no está activa'}</p>
+          <p>{error || r.mensaje || 'Esta reserva ya no está activa'}</p>
           <a href="/buscar">Buscar otro turno</a>
         </div>
       )}
@@ -183,14 +238,66 @@ export default function Reserva({ params }: { params: Promise<{ id: string }> })
               ))}
             </ul>
           )}
-          <fieldset>
+          <fieldset disabled={!hidratado || r.pagoEnCurso || validando}>
             <legend>Cobertura</legend>
             {r.coberturas.map((c) => (
               <label key={c.clave} className="politica">
-                <input type="radio" name="cobertura" defaultChecked readOnly /> {c.texto}
+                <input
+                  type="radio"
+                  name="cobertura"
+                  value={c.clave}
+                  checked={opcion === c.clave}
+                  onChange={() => {
+                    if (c.clave === 'particular') return comoParticular();
+                    setElegida('eps');
+                    if (!r.eps?.requiereAutorizacion && !conEps) usarEps();
+                  }}
+                />{' '}
+                {c.texto}
               </label>
             ))}
           </fieldset>
+          {opcion === 'eps' && r.eps && (
+            <section aria-label="Cobertura EPS" className="tarjeta">
+              <p>{r.eps.validaremos}</p>
+              {r.eps.requiereAutorizacion && !conEps && (
+                <form
+                  aria-label="Autorización EPS"
+                  onSubmit={(ev) => {
+                    ev.preventDefault();
+                    usarEps();
+                  }}
+                >
+                  <Campo id="autorizacion" etiqueta="Número de autorización" valor={autorizacion} onCambio={setAutorizacion} />
+                  <button type="submit" disabled={validando || !autorizacion.trim()}>
+                    Validar autorización
+                  </button>
+                </form>
+              )}
+              {validando && <p role="status">Validando con tu EPS…</p>}
+              {r.eps.mensaje && !validando && (
+                <div className="aviso aviso-error" role="alert">
+                  <p>{r.eps.mensaje}</p>
+                  <div className="acciones">
+                    {r.eps.puedeReintentar && (
+                      <button type="button" className="secundario" onClick={usarEps}>
+                        Reintentar
+                      </button>
+                    )}
+                    <button type="button" onClick={comoParticular}>
+                      {r.eps.particular}
+                    </button>
+                  </div>
+                </div>
+              )}
+              {conEps && r.eps.copagoTexto && <p data-testid="copago">{r.eps.copagoTexto}</p>}
+              {copagoCero && (
+                <button type="button" disabled={enviando} onClick={confirmarSinPago}>
+                  Confirmar cita
+                </button>
+              )}
+            </section>
+          )}
           {formulario && (
             <form onSubmit={pagar} aria-label="Pago con tarjeta">
               <fieldset className="sin-borde" disabled={!hidratado || enviando || !!r.pagoNoDisponible}>
@@ -202,7 +309,7 @@ export default function Reserva({ params }: { params: Promise<{ id: string }> })
                   <Campo id="cvv" etiqueta="Código de seguridad" valor={cvv} onCambio={setCvv} inputMode="numeric" autoComplete="cc-csc" />
                 </div>
                 <p className="ayuda">Intentos restantes: {r.intentosRestantes}</p>
-                <button type="submit">Pagar</button>
+                <button type="submit">{conEps ? 'Pagar copago' : 'Pagar'}</button>
               </fieldset>
             </form>
           )}

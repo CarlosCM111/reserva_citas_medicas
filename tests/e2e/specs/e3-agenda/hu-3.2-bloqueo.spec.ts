@@ -22,7 +22,7 @@ test.describe('HU-3.2 Bloquear horarios sin citas', { tag: ['@HU-3.2', '@inc2'] 
     const [e] = await sql(`SELECT id FROM especialidad WHERE nombre = 'Dermatología'`);
     const r = await apiQa('GET', `/busqueda?especialidadId=${e.id}&desde=2026-12-22&hasta=2026-12-23`);
     expect(JSON.stringify(r.body)).not.toContain('Congreso');
-    expect(JSON.stringify(r.body)).not.toContain('2026-12-22');
+    expect(r.body.entradas.flatMap((x: any) => x.dias.map((d: any) => d.fecha))).not.toContain('2026-12-22');
     expect((await sql(`SELECT count(*)::int n FROM turno WHERE estado = 'Bloqueado'`))[0].n).toBe(2);
     await ctx.close();
   });

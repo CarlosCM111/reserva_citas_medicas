@@ -10,7 +10,6 @@ async function lunes(page: Page, inicio: string, fin: string) {
 
 test.describe('HU-3.1 Plantilla de horario', { tag: ['@HU-3.1', '@inc1'] }, () => {
   test('TC-3.1-01 Generar 12 turnos por lunes desde la plantilla y publicarlos en ≤ 5 s', { tag: ['@TC-3.1-01', '@P2', '@E2E', '@fase3-extra'] }, async ({ page }) => {
-    test.info().annotations.push({ type: 'diferido', description: 'La visibilidad en el buscador (HU-4.1) se cronometra en el incremento 2; aquí se mide hasta la publicación en la agenda' });
     await iniciarSesion(page, 'dr.nunez@clinica.com');
     await page.goto('/agenda/horario');
     await page.getByLabel('Sede y especialidad').selectOption({ label: 'Sede Norte · Dermatología' });
@@ -24,7 +23,10 @@ test.describe('HU-3.1 Plantilla de horario', { tag: ['@HU-3.1', '@inc1'] }, () =
     const [m] = await sql(`SELECT id FROM medico WHERE nombre LIKE '%Núñez%'`);
     const tk = await qa.sesionApi('laura@clinica.com');
     const turnos = (await apiQa('GET', `/agenda/${m.id}/turnos?desde=2026-12-21&hasta=2027-03-31`, undefined, tk)).body as { fecha: string; hora: string }[];
+    // Visibles en el buscador de pacientes dentro de los 5 s
+    const busq = await apiQa('GET', `/busqueda?especialidadId=${(await sql(`SELECT id FROM especialidad WHERE nombre = 'Dermatología'`))[0].id}&desde=2026-12-21&hasta=2026-12-21`);
     expect(Date.now() - t0).toBeLessThanOrEqual(5000);
+    expect(busq.body.entradas[0].dias[0].turnos).toHaveLength(12);
     expect(turnos.filter((t) => t.fecha === '21/12/2026')).toHaveLength(12);
     expect(turnos.at(-1)!.fecha).toBe('08/02/2027');
     const despues = await sql(`SELECT 1 FROM turno WHERE medico_id = $1 AND inicio >= '2027-02-14T05:00:00Z'`, [m.id]);

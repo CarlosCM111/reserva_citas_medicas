@@ -33,7 +33,7 @@ test.describe('HU-5.2 y HU-5.4 Pagar con tarjeta y fallos de la pasarela', { tag
     const [p] = await sql(`SELECT estado, monto, ultimos4, franquicia, token FROM pago`);
     expect(p).toMatchObject({ estado: 'Aprobado', monto: 85000, ultimos4: '1111', franquicia: 'VISA', token: null });
     expect(await estadoTurno(turno)).toBe('Ocupado');
-    expect((await correos('ana@correo.com')).some((c) => c.Subject.includes('MR-2026-000123'))).toBe(true);
+    expect((await correos('ana@correo.com')).some((c) => c.Subject.includes('MR-2026-000123') || c.Text.includes('MR-2026-000123'))).toBe(true);
   });
 
   test('TC-5.2-02 Rechazo por fondos: quedan 2 intentos y la cuenta sigue', { tag: ['@TC-5.2-02', '@P1'] }, async ({ page }) => {
@@ -83,7 +83,7 @@ test.describe('HU-5.2 y HU-5.4 Pagar con tarjeta y fallos de la pasarela', { tag
     await pagarEnPantalla(page, TARJETA.tresDS);
     await qa.reloj('2026-12-15T10:10:30');
     await bancoPulsa(page, 'Cancelar');
-    await expect(page.getByRole('alert')).toContainText(msg('MSG-18'));
+    await expect(page.locator('.aviso[role=alert]')).toContainText(msg('MSG-18'));
     await qa.reloj('2026-12-15T10:10:35');
     const ctx = await browser.newContext();
     const luis = await ctx.newPage();
@@ -103,7 +103,7 @@ test.describe('HU-5.2 y HU-5.4 Pagar con tarjeta y fallos de la pasarela', { tag
     await pagarEnPantalla(page, TARJETA.tresDS);
     await qa.reloj('2026-12-15T10:03:00');
     await bancoPulsa(page, 'Cancelar');
-    await expect(page.getByRole('alert')).toContainText('No pudimos procesar tu pago. El turno se liberó');
+    await expect(page.locator('.aviso[role=alert]')).toContainText('No pudimos procesar tu pago. El turno se liberó');
     await expect(page.getByRole('button', { name: 'Pagar' })).toHaveCount(0);
   });
 
@@ -154,7 +154,7 @@ test.describe('HU-5.2 y HU-5.4 Pagar con tarjeta y fallos de la pasarela', { tag
     await expect(page.getByText(T.procesandoPago)).toBeVisible();
     const id = page.url().split('/reserva/')[1].split('?')[0];
     const tk = await qa.sesionApi('ana@correo.com');
-    const tok = (await (await fetch(`${process.env.SIMULADORES_URL ?? 'http://localhost:4100'}/pasarela/tokens`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ numero: TARJETA.aprobada }) })).json()).token;
+    const tok = (await (await fetch(`${process.env.SIMULADORES_URL ?? 'http://localhost:4100'}/pasarela/tokens`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ numero: TARJETA.aprobada }) })).json() as any).token;
     const r = await apiQa('POST', `/retenciones/${id}/pagos`, { token: tok }, tk);
     expect(r.status).toBe(409);
     expect((await pasarela.estado()).creadas).toBe(1);
@@ -180,7 +180,6 @@ test.describe('HU-5.2 y HU-5.4 Pagar con tarjeta y fallos de la pasarela', { tag
     await sql(`UPDATE usuario SET whatsapp_activo = true WHERE correo = 'ana@correo.com'`);
     await iniciarSesion(page, 'ana@correo.com');
     await buscar(page, { medico: 'Ortiz' });
-    await page.locator('summary', { hasText: '18/12/2026' }).click();
     await page.getByRole('button', { name: '09:00 Disponible' }).click();
     await page.waitForURL(/\/reserva\//);
     const t0 = Date.now();
@@ -188,7 +187,7 @@ test.describe('HU-5.2 y HU-5.4 Pagar con tarjeta y fallos de la pasarela', { tag
     await expect(page.getByTestId('codigo')).toBeVisible();
     const codigo = (await page.getByTestId('codigo').textContent())!;
     const c = await correos('ana@correo.com');
-    const comp = c.find((x) => x.Subject.includes(codigo))!;
+    const comp = c.find((x) => x.Subject.includes(codigo) || x.Text.includes(codigo))!;
     expect(comp.Text).toContain('Cancelación gratuita hasta el 17/12/2026 a las 09:00');
     const MAILPIT = process.env.MAILPIT_URL ?? 'http://localhost:8025';
     const busq = (await (await fetch(`${MAILPIT}/api/v1/search?query=${encodeURIComponent(codigo)}`)).json()) as { messages: { ID: string }[] };

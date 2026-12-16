@@ -284,35 +284,49 @@ app.post('/control/pasarela/reporte', (req, res) => {
 
 // ---------------------------------------------------------------- EPS
 type ModoEps = 'activa' | 'inactiva' | 'sin_cobertura' | 'timeout' | 'caida';
-const eps = { modo: 'activa' as ModoEps, porDocumento: {} as Record<string, ModoEps>, consultas: [] as unknown[], anulaciones: [] as unknown[] };
+const eps = {
+  modo: 'activa' as ModoEps,
+  porDocumento: {} as Record<string, ModoEps>,
+  demoraMs: 0,
+  consultas: [] as unknown[],
+  validaciones: [] as unknown[],
+  anulaciones: [] as unknown[],
+};
+const epsNoResponde = async (res: Response) => {
+  await dormir(Number(process.env.DEMORA_TIMEOUT_MS ?? 15000));
+  res.status(504).json({ error: 'timeout' });
+};
 const autorizaciones: Record<string, { vigenteHasta: string; documento?: string }> = {
   'AUT-2026-778899': { vigenteHasta: '2026-12-31' },
   'AUT-2025-000111': { vigenteHasta: '2025-12-31' },
   'AUT-2026-55871': { vigenteHasta: '2027-03-31' },
 };
 app.post('/eps/cobertura', async (req, res) => {
-  const { documento, eps: nombreEps, especialidad } = req.body ?? {};
-  eps.consultas.push({ documento, eps: nombreEps, especialidad, en: ahora() });
+  const { documento, tipo, eps: nombreEps, especialidad } = req.body ?? {};
+  eps.consultas.push({ documento, tipo, eps: nombreEps, especialidad, en: ahora() });
   const m = eps.porDocumento[documento] ?? eps.modo;
-  if (m === 'timeout') {
-    await dormir(Number(process.env.DEMORA_TIMEOUT_MS ?? 15000));
-    return res.status(504).json({ error: 'timeout' });
-  }
+  if (m === 'timeout') return epsNoResponde(res);
+  if (eps.demoraMs) await dormir(eps.demoraMs);
   if (m === 'caida') return res.status(503).json({ error: 'no disponible' });
   res.json({ afiliado: m !== 'inactiva', activo: m === 'activa' || m === 'sin_cobertura', cubre: m === 'activa' });
 });
-app.post('/eps/autorizaciones/validar', (req, res) => {
+app.post('/eps/autorizaciones/validar', async (req, res) => {
+  eps.validaciones.push({ ...req.body, en: ahora() });
+  if (eps.modo === 'timeout') return epsNoResponde(res);
+  if (eps.modo === 'caida') return res.status(503).json({ error: 'no disponible' });
   const a = autorizaciones[req.body?.numero];
   const fecha = req.body?.fecha ?? '';
   res.json({ valida: !!a && fecha <= a.vigenteHasta });
 });
-app.post('/eps/autorizaciones/anular', (req, res) => {
+app.post('/eps/autorizaciones/anular', async (req, res) => {
   eps.anulaciones.push({ ...req.body, en: ahora() });
+  if (eps.modo === 'timeout' || eps.modo === 'caida') return res.status(503).json({ error: 'no disponible' });
   res.json({ anulada: true });
 });
 app.post('/control/eps', (req, res) => {
   if (req.body?.modo) eps.modo = req.body.modo;
   if (req.body?.documento) eps.porDocumento[req.body.documento] = req.body.modoDocumento;
+  if (req.body?.demoraMs !== undefined) eps.demoraMs = Number(req.body.demoraMs) || 0;
   res.json(eps);
 });
 app.get('/control/eps', (_req, res) => res.json(eps));
@@ -328,7 +342,7 @@ app.post('/control/reiniciar', (_req, res) => {
   tokens.clear();
   webhooksEnviados.length = 0;
   Object.assign(controlPasarela, { demoraMs: 0, caida: false, sinRespuesta: false, pendiente: false, reembolsoFalla: false, creadas: 0, consultas: [] });
-  Object.assign(eps, { modo: 'activa', porDocumento: {}, consultas: [], anulaciones: [] });
+  Object.assign(eps, { modo: 'activa', porDocumento: {}, demoraMs: 0, consultas: [], validaciones: [], anulaciones: [] });
   res.json({ reiniciado: true });
 });
 

@@ -65,7 +65,7 @@ export async function sql<T = any>(texto: string, valores: unknown[] = []): Prom
 }
 
 export async function mensajes(canal: 'sms' | 'voz', numero?: string): Promise<{ numero: string; codigo?: string; resultado: string }[]> {
-  return (await fetch(`${SIM}/control/${canal}/mensajes${numero ? `?numero=${encodeURIComponent(numero)}` : ''}`)).json();
+  return (await (await fetch(`${SIM}/control/${canal}/mensajes${numero ? `?numero=${encodeURIComponent(numero)}` : ''}`)).json()) as any;
 }
 
 /** Correos de una dirección (más antiguo primero). Espera hasta 5 s a que Mailpit indexe al menos `minimo`. */

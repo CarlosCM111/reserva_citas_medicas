@@ -254,7 +254,7 @@ describe('HU-5.4 y HU-5.5 Fallos de la pasarela, éxitos tardíos y conciliació
     const [re] = await sql(`SELECT intentos, to_char(proxima_ejecucion AT TIME ZONE 'America/Bogota', 'HH24:MI') h FROM reembolso WHERE pago_id = $1`, [pagoId]);
     expect(re.intentos).toBe(1);
     expect(re.h).toBe('11:03');
-    const correos = await correosPara('ana@correo.com');
+    const correos = await correosPara('ana@correo.com', 3);
     expect(correos.some((c) => c.Text.includes('Estamos procesando la devolución de 85.000 COP. Te avisaremos cuando se complete'))).toBe(true);
   }, 30_000);
 
