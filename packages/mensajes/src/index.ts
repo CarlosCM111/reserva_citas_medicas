@@ -279,6 +279,51 @@ export const T = {
   llamarPaciente: (nombre: string, cita: string) => `Contactar a ${nombre} por teléfono: cita ${cita} afectada`,
   // HU-8.1
   asuntoComprobante: 'Tu cita está confirmada',
+  // HU-3.3 Citas afectadas por la clínica
+  impactoAfecta: (origen: 'bloqueo' | 'cierre' | 'festivo', n: number) =>
+    `Este ${origen} afecta ${n} ${n === 1 ? 'cita confirmada' : 'citas confirmadas'}. Los pacientes serán notificados`,
+  impactoInmediatas: (n: number, umbral: string) =>
+    n === 1
+      ? `1 cita empieza en menos de ${umbral} y se cancelará de inmediato con devolución total`
+      : `${n} citas empiezan en menos de ${umbral} y se cancelarán de inmediato con devolución total`,
+  impactoIniciadas: (n: number) =>
+    n === 1
+      ? '1 cita ya iniciada no se modifica. Registra su asistencia o cancélala por la clínica'
+      : `${n} citas ya iniciadas no se modifican. Registra su asistencia o cancélalas por la clínica`,
+  impactoRetenidas: (n: number) =>
+    n === 1
+      ? '1 reserva en curso no podrá pagarse; si el pago ya estaba en curso, la cita se gestionará como afectada'
+      : `${n} reservas en curso no podrán pagarse; si el pago ya estaba en curso, la cita se gestionará como afectada`,
+  confirmaImpacto: 'Revisa el impacto y confirma para guardar',
+  asuntoAfectada: 'Tu cita necesita un nuevo horario',
+  citaAfectada: (cuando: string, plazo: string) =>
+    `Tu cita del ${cuando} fue afectada por un cambio de la clínica. Elige un nuevo turno o cancélala y te devolvemos el 100 %. Tienes hasta el ${plazo}`,
+  asuntoCanceladaClinica: 'La clínica canceló tu cita',
+  canceladaPorClinica: (cuando: string, conReembolso: boolean) =>
+    `La clínica canceló tu cita del ${cuando}.${conReembolso ? ' Te devolveremos el 100 %' : ''}`,
+  canceladaMientrasPagabas: 'La clínica canceló este horario mientras pagabas. Te devolveremos el 100 %',
+  plazoEleccionTermino: 'El plazo para elegir terminó. Tu cita fue cancelada y te devolveremos el 100 %',
+  afectadaSiCancelas: (m: string) => `Tu cita fue afectada por la clínica. Si cancelas te devolvemos ${m}`,
+  llamarCancelada: (nombre: string, cuando: string) => `Llamar a ${nombre}: cita ${cuando} cancelada por la clínica`,
+  llamarAfectada: (nombre: string, cuando: string, plazo: string) =>
+    `Llamar a ${nombre}: cita ${cuando} afectada por la clínica, puede elegir otro turno hasta el ${plazo}`,
+  alertaAdminAfectadas: (n: number, origen: string) => `${n} ${n === 1 ? 'cita afectada' : 'citas afectadas'} por ${origen}`,
+  coberturaAsumida: 'EPS (diferencia asumida por la clínica)',
+  nuevoTurnoConfirmado: 'Tu cita quedó confirmada en el nuevo turno, con el mismo pago',
+  eligeTurnoAfectada: 'Elige el nuevo turno para tu cita (misma especialidad, cualquier sede)',
+  // HU-3.4
+  fueraDeHorario: (citas: string[]) =>
+    citas.length === 1 ? `1 cita queda fuera del nuevo horario: ${citas[0]}` : `${citas.length} citas quedan fuera del nuevo horario: ${citas.join(', ')}`,
+  decideFueraDeHorario: 'Elige "Mantener como excepción" o "Bloquear y notificar al paciente"',
+  motivoCambioHorario: 'Cambio de horario',
+  // HU-7.1
+  citaNoComienza: 'La cita aún no ha comenzado',
+  plazoAsistenciaVencido: 'Plazo vencido. Solicítalo al administrador',
+  motivoCorreccion: 'Indica el motivo de la corrección',
+  asistenciaRegistrada: 'Asistencia registrada',
+  asistenciaCitaNoActiva: 'Solo se registra la asistencia de citas confirmadas',
+  cancelarClinicaPlazo: 'El plazo para cancelar por la clínica terminó',
+  cancelarClinicaAsistencia: 'Solo se pueden cancelar citas sin asistencia registrada',
   // Transversales
   noAutorizado: 'No tienes permiso para realizar esta acción',
   metodoNoPermitido: 'Método no permitido',

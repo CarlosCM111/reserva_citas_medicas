@@ -18,58 +18,19 @@ import { esUuid, uuid7 } from '../infra/util';
 import { encolar, registrarManejador } from '../infra/trabajos';
 import { redis } from '../infra/redis';
 import { eps } from '../infra/eps';
-import { diaSemanaTexto, mensajeRegla, pagoEnVerificacionVigente, validarPaciente } from './nucleo';
+import { mensajeRegla, pagoEnVerificacionVigente, tarifaVigente, validarPaciente } from './nucleo';
+import { anularAutorizacionEps, CitaCambio, cuando, pagoAprobado, soltarTurno, SQL_CITA } from './base-cita';
+import { calcularCopago, convenioPara } from './cobertura';
 import { iniciarReembolso } from './reembolsos';
 import { anularRecordatorios, notificar, programarRecordatorios } from './notificaciones';
 import { crearRetencion, Retencion, resumenRetencion, vencerSiCorresponde } from './retenciones';
 
-interface CitaCambio {
-  id: string;
-  codigo: string;
-  estado: string;
-  monto: number;
-  cobertura: string;
-  par10: number | null;
-  par11: number | null;
-  par14: number | null;
-  par15: number | null;
-  reprogramaciones: number;
-  paciente_id: string;
-  turno_id: string;
-  eps_id: string | null;
-  autorizacion: string | null;
-  eps: string | null;
-  inicio: Date;
-  fin: Date;
-  zona: string;
-  sede_id: string;
-  especialidad_id: string;
-  especialidad: string;
-  medico: string;
-  sede: string;
-  direccion: string;
-}
-
-const SQL = `SELECT c.id, c.codigo, c.estado, c.monto, c.cobertura, c.par10, c.par11, c.par14, c.par15, c.reprogramaciones, c.paciente_id, c.turno_id,
-    c.eps_id, c.autorizacion, ep.nombre AS eps, t.inicio, t.fin, s.zona_iana AS zona, t.sede_id, t.especialidad_id, e.nombre AS especialidad,
-    m.nombre AS medico, s.nombre AS sede, s.direccion
-  FROM cita c JOIN turno t ON t.id = c.turno_id JOIN sede s ON s.id = t.sede_id JOIN especialidad e ON e.id = t.especialidad_id
-  JOIN medico m ON m.id = t.medico_id LEFT JOIN eps ep ON ep.id = c.eps_id WHERE c.id = $1`;
-
 /** Cita propia del paciente; 403 idéntico para ajenas e inexistentes (AC-6.2-06). */
 async function propia(c: Db, s: SesionActiva, id: string, accion: string, bloquear = false): Promise<CitaCambio> {
   if (esUuid(id) && bloquear) await c.query('SELECT 1 FROM cita WHERE id = $1 FOR UPDATE', [id]);
-  const f = esUuid(id) ? await uno<CitaCambio>(c, SQL, [id]) : undefined;
+  const f = esUuid(id) ? await uno<CitaCambio>(c, SQL_CITA, [id]) : undefined;
   if (!f || f.paciente_id !== s.usuarioId) return denegar(s, accion, 'cita', id);
   return f;
-}
-
-async function pagoAprobado(c: Db, citaId: string) {
-  return uno<{ id: string; paciente_id: string; monto: number; estado: string; ultimos4: string | null }>(
-    c,
-    `SELECT id, paciente_id, monto, estado, ultimos4 FROM pago WHERE cita_id = $1 AND estado = 'Aprobado' ORDER BY creado_en DESC LIMIT 1`,
-    [citaId],
-  );
 }
 
 interface Cotizacion {
@@ -96,10 +57,6 @@ async function cotizar(c: Db, f: CitaCambio, ahora: Date): Promise<Cotizacion> {
   // S-35: con 24 h 00 min 00 s exactas aún hay reembolso completo
   const reembolso = ahora.getTime() <= limite.getTime() ? pagado : Math.floor((pagado * (100 - par11) + 50) / 100);
   return { reembolso, penalidad: pagado - reembolso, pagado, estadoFinal: 'Cancelada por paciente', limite };
-}
-
-function cuando(f: { inicio: Date; zona: string }) {
-  return `${diaSemanaTexto(f.inicio, f.zona)} ${formatoFecha(f.inicio, f.zona)} a las ${formatoHora(f.inicio, f.zona)}`;
 }
 
 // ---------------------------------------------------------------- Anulación de la autorización EPS (AC-6.2-09)
@@ -163,7 +120,13 @@ export class CambiosController {
       const ahora = reloj.now();
       const k = await cotizar(c, f, ahora);
       if (typeof b?.montoMostrado === 'number' && b.montoMostrado !== k.reembolso) {
-        const mensaje = k.reembolso < b.montoMostrado ? T.plazoTermino(formatoHora(k.limite, f.zona)) : T.devolveremos(formatoCOP(k.reembolso));
+        // EC-V2-12: si el bloqueo se confirmó primero, la cancelación se recalcula al 100 % y se confirma de nuevo
+        const mensaje =
+          k.estadoFinal === 'Cancelada por la clínica'
+            ? T.afectadaSiCancelas(formatoCOP(k.reembolso))
+            : k.reembolso < b.montoMostrado
+              ? T.plazoTermino(formatoHora(k.limite, f.zona))
+              : T.devolveremos(formatoCOP(k.reembolso));
         throw err.conflicto(mensaje, 'COTIZACION_CAMBIO', { reembolso: k.reembolso, texto: T.devolveremos(formatoCOP(k.reembolso)) });
       }
       await c.query(`UPDATE cita SET estado = $2, cancelada_en = $3, actualizada_en = $3, motivo_estado = $4 WHERE id = $1`, [
@@ -172,19 +135,11 @@ export class CambiosController {
         ahora,
         k.estadoFinal === 'Cancelada por la clínica' ? 'Cancelada desde Reprogramación requerida' : 'Cancelada por el paciente',
       ]);
-      await c.query(`UPDATE turno SET estado = 'Libre', version = version + 1 WHERE id = $1 AND estado = 'Ocupado'`, [f.turno_id]);
-      await encolar(c, 'busqueda.invalidar', {});
+      await soltarTurno(c, f.turno_id, ['Ocupado']);
       await anularRecordatorios(c, id, T.descartadoCancelada);
       const pago = await pagoAprobado(c, id);
       if (pago && k.reembolso > 0) await iniciarReembolso(c, pago, 'cancelacion', k.reembolso, T.citaCancelada, ahora);
-      if (f.autorizacion && f.eps_id) {
-        const aid = uuid7(ahora.getTime());
-        await c.query(
-          `INSERT INTO anulacion_eps (id, cita_id, eps_id, autorizacion, estado, creado_en) VALUES ($1,$2,$3,$4,'pendiente',$5) ON CONFLICT (cita_id) DO NOTHING`,
-          [aid, id, f.eps_id, f.autorizacion, ahora],
-        );
-        await encolar(c, 'eps.anular', { id: aid }, { ejecutarEn: ahora, claveUnica: `eps.anular:${aid}:0` });
-      }
+      await anularAutorizacionEps(c, f, ahora);
       const texto = `Tu cita ${f.codigo} de ${f.especialidad} con ${f.medico} del ${cuando(f)} fue cancelada.${k.reembolso > 0 ? ` ${T.devolveremos(formatoCOP(k.reembolso))}.` : ''}`;
       await notificar(c, { usuarioId: f.paciente_id, citaId: id, evento: 'cancelacion', asunto: T.asuntoCancelacion, texto, momento: ahora });
       await auditar(actor(s), { accion: 'Cancelación de cita', entidad: 'cita', entidadId: id, sedeId: f.sede_id, antes: { estado: f.estado }, despues: { estado: k.estadoFinal, reembolso: k.reembolso }, resultado: RESULTADO.exito }, c);
@@ -208,7 +163,8 @@ export class CambiosController {
           citaId: id,
           validar: async (t) => {
             if (t.id === f.turno_id) throw err.conflicto(T.turnoNoDisponible, 'MISMO_TURNO');
-            if (t.sede_id !== f.sede_id) throw err.conflicto(T.reprogramarMismaSede, 'OTRA_SEDE');
+            // En Reprogramación requerida se puede elegir cualquier sede (HU-3.3)
+            if (f.estado !== 'Reprogramación requerida' && t.sede_id !== f.sede_id) throw err.conflicto(T.reprogramarMismaSede, 'OTRA_SEDE');
             if (t.especialidad_id !== f.especialidad_id) throw err.conflicto(T.reprogramarMismaEspecialidad, 'OTRA_ESPECIALIDAD');
             const regla = await validarPaciente(c, s.usuarioId, t, ahora, { citaId: id });
             if (regla) throw err.conflicto(mensajeRegla(regla), `REGLA_${regla.clave.toUpperCase()}`);
@@ -236,8 +192,7 @@ export class CambiosController {
         const r = await uno<Retencion>(c, `SELECT * FROM retencion WHERE id = $1 AND estado = 'activa' FOR UPDATE`, [retId]);
         if (r) {
           await c.query(`UPDATE retencion SET estado = 'liberada', terminada_en = $2, mensaje = $3 WHERE id = $1`, [r.id, reloj.now(), mensaje]);
-          await c.query(`UPDATE turno SET estado = 'Libre', version = version + 1 WHERE id = $1 AND estado = 'Retenido'`, [r.turno_id]);
-          await encolar(c, 'busqueda.invalidar', {});
+          await soltarTurno(c, r.turno_id, ['Retenido']);
         }
       });
     };
@@ -250,17 +205,25 @@ export class CambiosController {
       if (r.estado === 'activa') await vencerSiCorresponde(c, r, ahora);
       const actual = (await uno<Retencion>(c, 'SELECT * FROM retencion WHERE id = $1', [retId]))!;
       if (actual.estado !== 'activa') throw err.conflicto(actual.mensaje ?? T.reservaNoActivaSinOtra, 'RESERVA_NO_ACTIVA');
+      // S-60: el bloqueo se confirmó primero sobre el turno elegido (EC-V2-10)
+      if (actual.bloqueada_en) return { bloqueada: true as const, f, nuevo: undefined };
       const nuevo = (await uno<{ inicio: Date; zona: string }>(c, `SELECT t.inicio, s.zona_iana AS zona FROM turno t JOIN sede s ON s.id = t.sede_id WHERE t.id = $1`, [actual.turno_id]))!;
       return { f, nuevo };
     });
+    if ('bloqueada' in pre) {
+      await soltar(T.turnoNoDisponible);
+      throw err.conflicto(T.turnoNoDisponible, 'TURNO_BLOQUEADO');
+    }
     const { f, nuevo } = pre;
+    const afectada = f.estado === 'Reprogramación requerida';
     const { valores: pv } = await parametrosVigentes(pool);
     const par15 = f.par15 ?? (pv['PAR-15'] as number);
-    if (reloj.now().getTime() > f.inicio.getTime() - par15 * 3600_000) {
+    if (!afectada && reloj.now().getTime() > f.inicio.getTime() - par15 * 3600_000) {
       await soltar(T.reprogramarSinAntelacion(par15));
       throw err.conflicto(T.reprogramarSinAntelacion(par15), 'SIN_ANTELACION');
     }
-    if (f.autorizacion && f.eps) {
+    // En Reprogramación requerida la clínica asume la cobertura que no alcance (S-43, S-76): no se revalida
+    if (!afectada && f.autorizacion && f.eps) {
       const p = await uno<{ tipo_doc: string; documento_original: string }>(pool, 'SELECT tipo_doc, documento_original FROM usuario WHERE id = $1', [s.usuarioId]);
       const v = await eps.autorizacionValida(
         { numero: f.autorizacion, fecha: fechaSede(nuevo.inicio, nuevo.zona), eps: f.eps, documento: p?.documento_original ?? '' },
@@ -282,22 +245,33 @@ export class CambiosController {
         const r = await uno<Retencion>(c, `SELECT * FROM retencion WHERE id = $1 AND estado = 'activa' FOR UPDATE`, [retId]);
         if (!r) throw err.conflicto(T.reservaNoActivaSinOtra, 'RESERVA_NO_ACTIVA');
         const ahora = reloj.now();
-        if (ahora.getTime() > g.inicio.getTime() - par15 * 3600_000) throw err.conflicto(T.reprogramarSinAntelacion(par15), 'SIN_ANTELACION');
+        const esAfectada = g.estado === 'Reprogramación requerida';
+        if (!esAfectada && ahora.getTime() > g.inicio.getTime() - par15 * 3600_000) throw err.conflicto(T.reprogramarSinAntelacion(par15), 'SIN_ANTELACION');
         await validarReprogramable(c, g, ahora, s.usuarioId);
         const ocupado = await c.query(`UPDATE turno SET estado = 'Ocupado', version = version + 1 WHERE id = $1 AND estado = 'Retenido'`, [r.turno_id]);
         if (!ocupado.rowCount) throw err.conflicto(T.turnoTomadoReprogramar, 'TURNO_TOMADO');
         if (esQa() && (await redis.get('qa:fallo:reprogramacion'))) throw new Error('Fallo inyectado en la reprogramación (QA)');
-        await c.query(`UPDATE turno SET estado = 'Libre', version = version + 1 WHERE id = $1 AND estado = 'Ocupado'`, [g.turno_id]);
-        // S-104: PAR-16 vigente al reprogramar; S-106: PAR-10, PAR-11, PAR-14 y PAR-15 siguen los de la confirmación original
-        await c.query(
-          `UPDATE cita SET turno_id = $2, reprogramaciones = reprogramaciones + 1, reprogramada_en = $3, actualizada_en = $3, par16 = $4 WHERE id = $1`,
-          [id, r.turno_id, ahora, JSON.stringify(pv['PAR-16'])],
-        );
+        await soltarTurno(c, g.turno_id, ['Ocupado']);
+        if (esAfectada) {
+          // HU-3.3: vuelve a Confirmada sin consumir la reprogramación (PAR-14); la clínica asume las diferencias
+          const cobertura = await coberturaTrasCambio(c, g, r.turno_id);
+          await c.query(
+            `UPDATE cita SET turno_id = $2, estado = 'Confirmada', plazo_respuesta = NULL, reprogramada_en = $3, actualizada_en = $3, par16 = $4, cobertura = $5 WHERE id = $1`,
+            [id, r.turno_id, ahora, JSON.stringify(pv['PAR-16']), cobertura],
+          );
+          await encolar(c, 'comprobante.enviar', { citaId: id }, { claveUnica: `comprobante:${id}:${r.id}` });
+        } else {
+          // S-104: PAR-16 vigente al reprogramar; S-106: PAR-10, PAR-11, PAR-14 y PAR-15 siguen los de la confirmación original
+          await c.query(
+            `UPDATE cita SET turno_id = $2, reprogramaciones = reprogramaciones + 1, reprogramada_en = $3, actualizada_en = $3, par16 = $4 WHERE id = $1`,
+            [id, r.turno_id, ahora, JSON.stringify(pv['PAR-16'])],
+          );
+        }
         await c.query(`UPDATE retencion SET estado = 'confirmada', terminada_en = $2 WHERE id = $1`, [r.id, ahora]);
         await anularRecordatorios(c, id, 'anulado: cita reprogramada');
         await programarRecordatorios(c, id, ahora);
         await encolar(c, 'busqueda.invalidar', {});
-        const h = (await uno<CitaCambio>(c, SQL, [id]))!;
+        const h = (await uno<CitaCambio>(c, SQL_CITA, [id]))!;
         const texto = `Tu cita ${h.codigo} de ${h.especialidad} cambió del ${cuando(g)} al ${cuando(h)} con ${h.medico} en ${h.sede}, ${h.direccion}.`;
         await notificar(c, { usuarioId: h.paciente_id, citaId: id, evento: 'reprogramacion', asunto: T.asuntoReprogramacion, texto, momento: ahora });
         await auditar(actor(s), { accion: 'Reprogramación de cita', entidad: 'cita', entidadId: id, sedeId: h.sede_id, antes: { turno: g.turno_id }, despues: { turno: h.turno_id }, resultado: RESULTADO.exito }, c);
@@ -305,8 +279,9 @@ export class CambiosController {
           id,
           codigo: h.codigo,
           estado: h.estado,
-          etiqueta: T.reprogramada,
-          mensaje: T.citaReprogramada,
+          etiqueta: esAfectada ? null : T.reprogramada,
+          cobertura: h.cobertura,
+          mensaje: esAfectada ? T.nuevoTurnoConfirmado : T.citaReprogramada,
           fecha: formatoFecha(h.inicio, h.zona),
           hora: formatoHora(h.inicio, h.zona),
           medico: h.medico,
@@ -353,6 +328,12 @@ export class CambiosController {
 
 /** Reglas que impiden reprogramar (AC-6.3-03 y AC-6.3-05). */
 async function validarReprogramable(c: Db, f: CitaCambio, ahora: Date, pacienteId: string) {
+  // HU-3.3: sin 24 h, sin consumir PAR-14 y aunque haya un pago en verificación o una suspensión (S-75); solo el plazo cuenta (S-60)
+  if (f.estado === 'Reprogramación requerida') {
+    if (f.plazo_respuesta && ahora.getTime() >= f.plazo_respuesta.getTime()) throw err.conflicto(T.plazoEleccionTermino, 'PLAZO_TERMINO');
+    return;
+  }
+  if (f.estado === 'Cancelada por la clínica' && f.motivo_estado === 'Plazo vencido') throw err.conflicto(T.plazoEleccionTermino, 'PLAZO_TERMINO');
   if (f.estado !== 'Confirmada') throw err.conflicto(f.estado.startsWith('Cancelada') ? T.citaYaCancelada : T.conflicto, 'ESTADO');
   const { valores: pv } = await parametrosVigentes(c);
   const par14 = f.par14 ?? (pv['PAR-14'] as number);
@@ -363,3 +344,23 @@ async function validarReprogramable(c: Db, f: CitaCambio, ahora: Date, pacienteI
   if (ventana !== null) throw err.conflicto(T.reprogramarPagoVerificacion(ventana), 'PAGO_EN_VERIFICACION');
 }
 
+
+/**
+ * Cobertura tras elegir turno en Reprogramación requerida (S-43, S-76): el paciente no paga más. Si la nueva sede no
+ * tiene convenio con su EPS o el copago sería mayor, la clínica asume la diferencia; si es menor, no se devuelve.
+ */
+async function coberturaTrasCambio(c: Db, f: CitaCambio, nuevoTurnoId: string): Promise<string> {
+  if (!f.eps_id) return f.cobertura;
+  const t = await uno<{ sede_id: string; especialidad_id: string; inicio: Date; zona: string }>(
+    c,
+    `SELECT t.sede_id, t.especialidad_id, t.inicio, s.zona_iana AS zona FROM turno t JOIN sede s ON s.id = t.sede_id WHERE t.id = $1`,
+    [nuevoTurnoId],
+  );
+  if (!t) return f.cobertura;
+  const fecha = fechaSede(t.inicio, t.zona);
+  const conv = await convenioPara(c, f.eps_id, t.especialidad_id, t.sede_id, fecha);
+  const tarifa = await tarifaVigente(c, t.especialidad_id, t.sede_id, fecha);
+  if (!conv || !conv.cubierta || tarifa === null) return T.coberturaAsumida;
+  const copago = calcularCopago(tarifa, conv.tipo, conv.valor);
+  return copago > f.monto ? T.coberturaAsumida : f.cobertura;
+}

@@ -226,8 +226,14 @@ export async function confirmarCita(
   return { id, codigo };
 }
 
-/** Libera un turno Retenido (vuelve a Libre) si sigue Retenido. */
+/** Libera un turno Retenido si sigue Retenido: vuelve a Libre, o queda Bloqueado si un bloqueo activo lo cubre (S-73). */
 export async function liberarTurno(c: Db, turnoId: string) {
-  await c.query(`UPDATE turno SET estado = 'Libre', version = version + 1 WHERE id = $1 AND estado = 'Retenido'`, [turnoId]);
+  await c.query(
+    `UPDATE turno t SET version = version + 1, estado = CASE WHEN EXISTS (
+         SELECT 1 FROM bloqueo b WHERE b.medico_id = t.medico_id AND b.eliminado_en IS NULL AND (b.sede_id IS NULL OR b.sede_id = t.sede_id)
+           AND b.inicio < t.fin AND b.fin > t.inicio) THEN 'Bloqueado' ELSE 'Libre' END
+     WHERE t.id = $1 AND t.estado = 'Retenido'`,
+    [turnoId],
+  );
   await encolar(c, 'busqueda.invalidar', {});
 }

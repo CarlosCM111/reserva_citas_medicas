@@ -13,7 +13,7 @@ interface Datos {
 }
 interface Hecho {
   codigo: string;
-  etiqueta: string;
+  etiqueta: string | null;
   mensaje: string;
   fecha: string;
   hora: string;
@@ -63,11 +63,11 @@ export default function Reprogramar({ params }: { params: Promise<{ cita: string
   if (hecho) {
     return (
       <>
-        <h1>Cita reprogramada</h1>
+        <h1>{hecho.etiqueta ? 'Cita reprogramada' : 'Nuevo turno confirmado'}</h1>
         <div className="aviso aviso-ok" role="status">
           <p>{hecho.mensaje}</p>
           <p>
-            Código de la cita: <strong data-testid="codigo">{hecho.codigo}</strong> · {hecho.etiqueta}
+            Código de la cita: <strong data-testid="codigo">{hecho.codigo}</strong>{hecho.etiqueta ? ` · ${hecho.etiqueta}` : ''}
           </p>
           <p>
             Nueva fecha: {hecho.fecha} a las {hecho.hora} con {hecho.medico}

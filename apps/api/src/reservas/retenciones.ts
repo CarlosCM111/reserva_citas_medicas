@@ -50,6 +50,7 @@ export interface Retencion {
   eps_sin_respuesta: number;
   eps_mensaje: string | null;
   reprograma_cita_id: string | null;
+  bloqueada_en: Date | null;
   intentos_fallidos: number;
   mensaje: string | null;
   terminada_en: Date | null;

@@ -153,7 +153,11 @@ export default function MisCitas() {
                     <div className="acciones" aria-label="Acciones">
                       {c.acciones.map((a) =>
                         REPROGRAMAR.includes(a) ? (
-                          <a key={a} className="boton secundario" href={`/buscar?reprogramar=${c.id}&especialidad=${c.especialidadId}&sede=${c.sedeId}`}>
+                          <a key={a} className="boton secundario" href={
+                              a === 'Elegir nuevo turno'
+                                ? `/buscar?reprogramar=${c.id}&especialidad=${c.especialidadId}&afectada=1`
+                                : `/buscar?reprogramar=${c.id}&especialidad=${c.especialidadId}&sede=${c.sedeId}`
+                            }>
                             {a}
                           </a>
                         ) : (

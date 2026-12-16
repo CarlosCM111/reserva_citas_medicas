@@ -32,6 +32,14 @@ export default function Calendario() {
   const [cierreIni, setCierreIni] = useState('');
   const [cierreFin, setCierreFin] = useState('');
   const [msg, setMsg] = useState<{ tipo: 'ok' | 'error'; texto: string } | null>(null);
+  /** HU-3.3: impacto de un cierre o festivo que afecta citas, pendiente de confirmar. */
+  const [impacto, setImpacto] = useState<{ avisos: string[]; ruta: string; cuerpo: Record<string, unknown> } | null>(null);
+  async function enviar(ruta: string, cuerpo: Record<string, unknown>, confirmar = false) {
+    const r = await api.post(ruta, { ...cuerpo, confirmar });
+    setImpacto(null);
+    if (!r.ok && r.body?.codigo === 'CONFIRMAR_IMPACTO') return setImpacto({ avisos: r.body.avisos ?? [r.body.mensaje], ruta, cuerpo });
+    resultado(r);
+  }
 
   const cargar = () => api.get<Tarifa[]>('/tarifas').then((r) => r.ok && setTarifas(r.body));
   useEffect(() => {
@@ -118,7 +126,7 @@ export default function Calendario() {
           aria-label="Nuevo festivo"
           onSubmit={async (e) => {
             e.preventDefault();
-            resultado(await api.post('/festivos', { fecha: festivo, nombre: nombreFestivo }));
+            await enviar('/festivos', { fecha: festivo, nombre: nombreFestivo });
           }}
         >
           <fieldset className="sin-borde" disabled={!hidratado}>
@@ -131,11 +139,29 @@ export default function Calendario() {
           </fieldset>
         </form>
       )}
+      {impacto && (
+        <div role="dialog" aria-modal="true" aria-label="Confirmar cambio de calendario" className="tarjeta">
+          <h2>Confirmar</h2>
+          <ul>
+            {impacto.avisos.map((a) => (
+              <li key={a}>{a}</li>
+            ))}
+          </ul>
+          <div className="acciones">
+            <button type="button" onClick={() => enviar(impacto.ruta, impacto.cuerpo, true)}>
+              Confirmar y notificar
+            </button>
+            <button type="button" className="secundario" onClick={() => setImpacto(null)}>
+              No guardar
+            </button>
+          </div>
+        </div>
+      )}
       <form
         aria-label="Nuevo cierre de sede"
         onSubmit={async (e) => {
           e.preventDefault();
-          resultado(await api.post('/cierres', { sedeId: cierreSede, inicio: cierreIni, fin: cierreFin }));
+          await enviar('/cierres', { sedeId: cierreSede, inicio: cierreIni, fin: cierreFin });
         }}
       >
         <fieldset className="sin-borde" disabled={!hidratado}>

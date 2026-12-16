@@ -39,7 +39,7 @@ const TABLAS = [
 ];
 
 /** Tablas que agregan los incrementos siguientes (se vacían si existen). */
-export const TABLAS_EXTRA: string[] = ['anulacion_eps', 'convenio_eps', 'eps', 'conciliacion', 'notificacion', 'reembolso', 'evento_pasarela', 'pago', 'cita', 'retencion', 'suspension', 'bloqueo', 'cierre_sede'];
+export const TABLAS_EXTRA: string[] = ['reporte_sin_registrar', 'anulacion_eps', 'convenio_eps', 'eps', 'conciliacion', 'notificacion', 'reembolso', 'evento_pasarela', 'pago', 'cita', 'retencion', 'suspension', 'bloqueo', 'cierre_sede'];
 
 export async function sembrar(): Promise<{ reloj: string }> {
   const db = adminPool();
@@ -71,7 +71,7 @@ export async function sembrar(): Promise<{ reloj: string }> {
       [ahora],
     );
     await c.query('INSERT INTO parametro_conjunto (version, valores, creado_en) VALUES (12, $1, $2)', [JSON.stringify(parametrosPorDefecto()), ahora]);
-    await c.query(`INSERT INTO bandera_funcionalidad (nombre, activa, entorno, cambiado_en) VALUES ('gestion_citas_afectadas', false, $1, $2)`, [config.entorno, ahora]);
+    await c.query(`INSERT INTO bandera_funcionalidad (nombre, activa, entorno, cambiado_en) VALUES ('gestion_citas_afectadas', true, $1, $2)`, [config.entorno, ahora]);
 
     const sedeId: Record<string, string> = {};
     for (const s of SEDES) {
@@ -143,6 +143,7 @@ export async function sembrar(): Promise<{ reloj: string }> {
     const manana = sumarDias(fechaSede(ahora), 1);
     await c.query(`INSERT INTO trabajo (tipo, ejecutar_en, clave_unica) VALUES ('turnos.horizonte', $1, $2)`, [instanteSede(manana, '00:10:00'), `turnos.horizonte:${instanteSede(manana, '00:10:00').toISOString()}`]);
     await c.query(`INSERT INTO trabajo (tipo, ejecutar_en, clave_unica) VALUES ('auditoria.mantenimiento', $1, $2)`, [instanteSede(manana, '03:00:00'), `auditoria.mantenimiento:${instanteSede(manana, '03:00:00').toISOString()}`]);
+    await c.query(`INSERT INTO trabajo (tipo, ejecutar_en, clave_unica) VALUES ('asistencia.reporte', $1, $2)`, [instanteSede(manana, '00:30:00'), `asistencia.reporte:${instanteSede(manana, '00:30:00').toISOString()}`]);
     await c.query("SELECT setval('cita_codigo_seq', 123, false) WHERE to_regclass('cita_codigo_seq') IS NOT NULL");
     // Conciliación diaria de las 02:00 (HU-5.5)
     await c.query(`INSERT INTO trabajo (tipo, ejecutar_en, clave_unica) VALUES ('conciliacion.diaria', $1, $2)`, [instanteSede(manana, '02:00:00'), `conciliacion.diaria:${instanteSede(manana, '02:00:00').toISOString()}`]);

@@ -31,6 +31,8 @@ export default function Bloqueos() {
   const [motivo, setMotivo] = useState('');
   const [error, setError] = useState('');
   const [ok, setOk] = useState('');
+  const [impacto, setImpacto] = useState<string[] | null>(null);
+  const [avisos, setAvisos] = useState<string[]>([]);
 
   const cargar = () =>
     api.get<Bloqueo[]>('/bloqueos').then((r) => {
@@ -44,22 +46,27 @@ export default function Bloqueos() {
     if (yo.sedes[0]) setSede(yo.sedes[0]);
   }, [yo]);
 
-  async function guardar(ev: React.FormEvent) {
-    ev.preventDefault();
+  async function guardar(ev?: React.FormEvent, confirmar = false) {
+    ev?.preventDefault();
     setError('');
     setOk('');
-    const r = await api.post<{ mensaje: string }>('/bloqueos', {
+    setAvisos([]);
+    const r = await api.post<{ mensaje: string; avisos?: string[]; codigo?: string }>('/bloqueos', {
       medicoId: yo?.rol === 'medico' ? undefined : medico,
       sedeId: yo?.rol === 'medico' ? undefined : sede,
       inicio: inicio.replace('T', 'T'),
       fin,
       motivo,
+      confirmar,
     });
+    setImpacto(null);
     if (r.ok) {
       setOk(r.body.mensaje);
+      setAvisos(r.body.avisos ?? []);
       setMotivo('');
       cargar();
-    } else setError(r.body?.mensaje ?? 'No pudimos guardar el bloqueo');
+    } else if (r.body?.codigo === 'CONFIRMAR_IMPACTO') setImpacto(r.body.avisos ?? [r.body.mensaje]);
+    else setError(r.body?.mensaje ?? 'No pudimos guardar el bloqueo');
   }
 
   async function eliminar(id: string) {
@@ -77,6 +84,31 @@ export default function Bloqueos() {
       <h1>Bloquear horarios</h1>
       <Aviso tipo="ok">{ok}</Aviso>
       <Aviso>{error}</Aviso>
+      {avisos.length > 0 && (
+        <ul aria-label="Resultado del bloqueo">
+          {avisos.map((a) => (
+            <li key={a}>{a}</li>
+          ))}
+        </ul>
+      )}
+      {impacto && (
+        <div role="dialog" aria-modal="true" aria-label="Confirmar bloqueo" className="tarjeta">
+          <h2>Confirmar bloqueo</h2>
+          <ul>
+            {impacto.map((a) => (
+              <li key={a}>{a}</li>
+            ))}
+          </ul>
+          <div className="acciones">
+            <button type="button" onClick={() => guardar(undefined, true)}>
+              Confirmar bloqueo
+            </button>
+            <button type="button" className="secundario" onClick={() => setImpacto(null)}>
+              No bloquear
+            </button>
+          </div>
+        </div>
+      )}
       <form onSubmit={guardar} aria-label="Nuevo bloqueo">
         <fieldset className="sin-borde" disabled={!hidratado}>
           {yo && yo.rol !== 'medico' && (

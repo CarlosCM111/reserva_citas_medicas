@@ -11,6 +11,8 @@ import './reservas/reembolsos';
 import './reservas/citas';
 import './reservas/notificaciones';
 import './reservas/cambios';
+import './reservas/afectadas';
+import './reservas/atencion';
 
 export { procesarVencidos } from './infra/trabajos';
 export { reloj } from './infra/reloj';

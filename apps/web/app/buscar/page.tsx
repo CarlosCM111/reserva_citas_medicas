@@ -119,7 +119,7 @@ export default function Buscar() {
       <h1>Buscar turnos</h1>
       {hidratado && parametro('reprogramar') && (
         <p className="aviso aviso-info" role="status">
-          Elige el nuevo turno para tu cita (misma sede y especialidad)
+          {parametro('afectada') ? 'Elige el nuevo turno para tu cita (misma especialidad, cualquier sede)' : 'Elige el nuevo turno para tu cita (misma sede y especialidad)'}
         </p>
       )}
       <form

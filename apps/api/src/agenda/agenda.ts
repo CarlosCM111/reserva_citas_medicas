@@ -6,6 +6,7 @@ import type { Request } from 'express';
 import {
   cruce,
   DIAS,
+  diaSemana,
   fechaIsoValida,
   fechaSede,
   FranjaPlantilla,
@@ -24,6 +25,7 @@ import { auditar } from '../infra/auditoria';
 import { actor, denegar, exigirRol, SesionActiva } from '../infra/sesion';
 import { esUuid, uuid7 } from '../infra/util';
 import { registrarManejador, encolar } from '../infra/trabajos';
+import { aplicarImpacto, evaluarImpacto } from '../reservas/afectadas';
 
 const MENSAJES_FRANJA = {
   duracionRango: T.duracionRango,
@@ -42,6 +44,8 @@ interface Plantilla {
   vigente_desde: string;
   franjas: FranjaPlantilla[];
   version: number;
+  /** Plantilla anterior, vigente hasta el día previo a vigente_desde (HU-3.4). */
+  anterior?: { duracion: number; franjas: FranjaPlantilla[]; vigente_desde: string } | null;
 }
 
 /** Pertenencia: médico dueño, administrador de la sede o administrador general (RF-009). */
@@ -62,7 +66,12 @@ export async function generarParaPlantilla(c: Db, p: Plantilla): Promise<number>
   const hasta = sumarDias(hoy, await par(c, 'PAR-03'));
   // Los turnos libres futuros de la plantilla se rehacen; los Retenidos, Ocupados o Bloqueados no se tocan.
   await c.query(`DELETE FROM turno WHERE plantilla_id = $1 AND estado = 'Libre' AND inicio > $2`, [p.id, ahora]);
-  const turnos = generarTurnos(p.franjas, p.duracion, desde, hasta, zona).filter((t) => t.inicio.getTime() > ahora.getTime());
+  // HU-3.4: la plantilla anterior sigue generando los días previos a la nueva vigencia
+  const previos =
+    p.anterior && p.anterior.vigente_desde < p.vigente_desde
+      ? generarTurnos(p.anterior.franjas, p.anterior.duracion, p.anterior.vigente_desde > hoy ? p.anterior.vigente_desde : hoy, sumarDias(p.vigente_desde, -1), zona)
+      : [];
+  const turnos = [...previos, ...generarTurnos(p.franjas, p.duracion, desde, hasta, zona)].filter((t) => t.inicio.getTime() > ahora.getTime());
   if (!turnos.length) return 0;
   const r = await c.query(
     `INSERT INTO turno (id, medico_id, sede_id, especialidad_id, plantilla_id, inicio, fin)
@@ -118,7 +127,15 @@ export class AgendaController {
   async guardar(
     @Param('medicoId') medicoId: string,
     @Body()
-    b: { sedeId?: string; especialidadId?: string; duracion?: number; vigenteDesde?: string; franjas?: FranjaPlantilla[]; version?: number },
+    b: {
+      sedeId?: string;
+      especialidadId?: string;
+      duracion?: number;
+      vigenteDesde?: string;
+      franjas?: FranjaPlantilla[];
+      version?: number;
+      fueraDeHorario?: 'mantener' | 'bloquear';
+    },
     @Req() req: Request,
   ) {
     const s = await exigirRol(req, ['medico', 'admin_sede', 'admin_general'], 'Cambio de horario', 'medico', medicoId);
@@ -170,6 +187,24 @@ export class AgendaController {
       throw err.conflicto(msg('MSG-14', { especialidad: esp!.nombre, sede: sede!.nombre }), 'SIN_TARIFA');
     }
 
+    // HU-3.4: citas Confirmadas desde la vigencia que quedan fuera del nuevo horario; el médico decide (AC-3.4-02)
+    const futuras = await q<{ id: string; inicio: Date; fin: Date; turno_id: string }>(
+      pool,
+      `SELECT x.id, t.inicio, t.fin, t.id AS turno_id FROM cita x JOIN turno t ON t.id = x.turno_id
+       WHERE x.estado = 'Confirmada' AND t.medico_id = $1 AND t.sede_id = $2 AND t.especialidad_id = $3 AND t.inicio >= $4 AND t.inicio > $5 ORDER BY t.inicio`,
+      [medicoId, b.sedeId, b.especialidadId, instanteSede(vigencia, '00:00', sede!.zona_iana), ahora],
+    );
+    const fuera = futuras.filter((x) => {
+      const dia = diaSemana(fechaSede(x.inicio, sede!.zona_iana));
+      const ini = formatoHora(x.inicio, sede!.zona_iana);
+      const fin = formatoHora(x.fin, sede!.zona_iana);
+      return !franjas.some((f) => f.diaSemana === dia && f.inicio <= ini && fin <= f.fin && ini < fin);
+    });
+    const listaFuera = fuera.map((x) => `${formatoFecha(x.inicio, sede!.zona_iana)} ${formatoHora(x.inicio, sede!.zona_iana)}`);
+    if (fuera.length && b.fueraDeHorario !== 'mantener' && b.fueraDeHorario !== 'bloquear') {
+      throw err.conflicto(T.fueraDeHorario(listaFuera), 'FUERA_DE_HORARIO', { citas: listaFuera, opciones: ['Mantener como excepción', 'Bloquear y notificar al paciente'], ayuda: T.decideFueraDeHorario });
+    }
+
     return tx(async (c) => {
       const existente = await uno<Plantilla>(
         c,
@@ -182,11 +217,16 @@ export class AgendaController {
         if (b.version !== existente.version) {
           throw err.conflicto(T.agendaModificada, 'VERSION_VIEJA', { version: existente.version });
         }
+        // La plantilla vigente pasa a ser la anterior hasta el día previo a la nueva vigencia (AC-3.4-01)
+        const anterior =
+          vigencia > hoy && vigencia > existente.vigente_desde
+            ? { duracion: existente.duracion, franjas: existente.franjas, vigente_desde: existente.vigente_desde }
+            : null;
         await c.query(
-          'UPDATE plantilla_horario SET duracion = $2, vigente_desde = $3, franjas = $4, version = version + 1, actualizado_en = $5 WHERE id = $1',
-          [existente.id, duracion, vigencia, JSON.stringify(franjas), ahora],
+          'UPDATE plantilla_horario SET duracion = $2, vigente_desde = $3, franjas = $4, version = version + 1, actualizado_en = $5, anterior = $6 WHERE id = $1',
+          [existente.id, duracion, vigencia, JSON.stringify(franjas), ahora, anterior ? JSON.stringify(anterior) : null],
         );
-        p = { ...existente, duracion, vigente_desde: vigencia, franjas, version: existente.version + 1 };
+        p = { ...existente, duracion, vigente_desde: vigencia, franjas, version: existente.version + 1, anterior };
       } else {
         p = { id: uuid7(), medico_id: medicoId, sede_id: b.sedeId!, especialidad_id: b.especialidadId!, duracion, vigente_desde: vigencia, franjas, version: 1 };
         await c.query(
@@ -196,13 +236,24 @@ export class AgendaController {
         );
       }
       const generados = await generarParaPlantilla(c, p);
+      // "Bloquear y notificar al paciente": bloqueo del turno de cada cita fuera del horario y flujo de HU-3.3
+      if (fuera.length && b.fueraDeHorario === 'bloquear') {
+        for (const x of fuera) {
+          const bid = uuid7(ahora.getTime());
+          await c.query('INSERT INTO bloqueo (id, medico_id, sede_id, inicio, fin, motivo, autor, creado_en) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)', [
+            bid, medicoId, b.sedeId, x.inicio, x.fin, T.motivoCambioHorario, s.usuarioId, ahora,
+          ]);
+          const imp = await evaluarImpacto(c, { medicoId, sedeId: b.sedeId, inicio: x.inicio, fin: x.fin }, ahora, 'bloqueo');
+          await aplicarImpacto(c, imp, ahora, { origen: 'cambio de horario', referencia: bid });
+        }
+      }
       await auditar(actor(s), {
         accion: 'Cambio de horario',
         entidad: 'plantilla_horario',
         entidadId: p.id,
         sedeId: p.sede_id,
         antes: existente ? { duracion: existente.duracion, franjas: existente.franjas, version: existente.version } : null,
-        despues: { duracion, franjas, vigencia, version: p.version },
+        despues: { duracion, franjas, vigencia, version: p.version, citasFueraDeHorario: listaFuera, decision: fuera.length ? b.fueraDeHorario : null },
         resultado: RESULTADO.exito,
       }, c);
       const porFranja = iniciosDeFranja(franjas[0], duracion);

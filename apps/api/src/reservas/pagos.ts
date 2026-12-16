@@ -22,6 +22,7 @@ import { pasarela, Tx } from '../infra/pasarela';
 import { log } from '../infra/log';
 import { confirmarCita, finVentana, liberarTurno, nuevoCodigo, turnoCerrado, turnoDetalle, turnosCercanos, validarPaciente } from './nucleo';
 import { pagoEnVuelo, Retencion, vencerSiCorresponde } from './retenciones';
+import { afectarPagoEnVuelo } from './afectadas';
 import { iniciarReembolso } from './reembolsos';
 
 export interface Pago {
@@ -82,8 +83,12 @@ async function aprobarEnTiempo(c: Db, p: Pago, momento: Date) {
   if (!r || r.estado !== 'activa') return exitoTardio(c, p, momento);
   await turnoDetalle(c, p.turno_id, true);
   const cita = await confirmarCita(c, { pacienteId: p.paciente_id, turnoId: p.turno_id, retencionId: r.id, monto: p.monto, cobertura: r.cobertura }, momento);
+  // S-73 y S-103: la clínica bloqueó el turno mientras se pagaba; el umbral se mide al aprobarse el pago
   await cambiar(c, p, 'Aprobado', { cita_id: cita.id, resuelto_en: momento, mensaje: T.citaConfirmada }, momento);
-  await c.query('UPDATE retencion SET mensaje = $2 WHERE id = $1', [r.id, T.citaConfirmada]);
+  // El pago queda Aprobado antes de tratar la cita como afectada, para que la devolución lo encuentre
+  const mensaje = r.bloqueada_en ? await afectarPagoEnVuelo(c, cita.id, momento) : T.citaConfirmada;
+  if (mensaje !== T.citaConfirmada) await c.query('UPDATE pago SET mensaje = $2 WHERE id = $1', [p.id, mensaje]);
+  await c.query('UPDATE retencion SET mensaje = $2 WHERE id = $1', [r.id, mensaje]);
   await auditar({ usuarioId: p.paciente_id, rol: 'paciente' }, { accion: 'Pago aprobado', entidad: 'pago', entidadId: p.id, despues: { cita: cita.codigo, monto: p.monto }, resultado: RESULTADO.exito }, c);
 }
 
@@ -103,6 +108,11 @@ async function intentoFallido(c: Db, p: Pago, momento: Date, tipo: 'rechazo' | '
   else {
     mensaje = tipo === 'rechazo' ? T.bancoRechazo : msg('MSG-17');
     terminar = false;
+  }
+  // S-73: un intento en vuelo rechazado sobre un turno que la clínica bloqueó deja el turno Bloqueado
+  if (r.bloqueada_en) {
+    mensaje = T.horarioNoDisponibleSinCobro;
+    terminar = true;
   }
   await c.query('UPDATE pago SET mensaje = $2 WHERE id = $1', [p.id, mensaje]);
   p.mensaje = mensaje;
@@ -165,7 +175,19 @@ async function exitoTardio(c: Db, p: Pago, momento: Date) {
   const ventana = p.ventana_min ?? (pv['PAR-08a'] as number);
   let motivo: string | null = null;
   if (momento.getTime() >= finVentana(desde, ventana, t.zona).getTime()) motivo = T.tardioFueraVentana(m);
-  else if (t.estado === 'Ocupado') motivo = T.tardioOcupado(m);
+  // S-73 y S-103: la clínica bloqueó el turno mientras se verificaba el pago; la cita se gestiona como afectada
+  const ret = await uno<{ bloqueada_en: Date | null }>(c, 'SELECT bloqueada_en FROM retencion WHERE id = $1', [p.retencion_id]);
+  if (!motivo && ret?.bloqueada_en) {
+    const cita = await confirmarCita(c, { pacienteId: p.paciente_id, turnoId: p.turno_id, retencionId: p.retencion_id, monto: p.monto, cobertura: 'particular', citaId: p.cita_id }, momento);
+    await cambiar(c, p, 'Aprobado', { cita_id: cita.id, resuelto_en: momento, mensaje: T.citaConfirmada }, momento);
+    const mensaje = await afectarPagoEnVuelo(c, cita.id, momento);
+    await c.query('UPDATE pago SET mensaje = $2 WHERE id = $1', [p.id, mensaje]);
+    await auditar({ usuarioId: p.paciente_id, rol: 'paciente' }, { accion: 'Éxito tardío sobre turno bloqueado', entidad: 'pago', entidadId: p.id, detalle: { mensaje }, resultado: RESULTADO.exito }, c);
+    return;
+  }
+  if (motivo) {
+    // fuera de la ventana de verificación
+  } else if (t.estado === 'Ocupado') motivo = T.tardioOcupado(m);
   else if (t.estado === 'Retenido') motivo = T.tardioRetenido(m);
   else if (t.estado === 'Bloqueado' || (await turnoCerrado(c, t))) motivo = T.tardioBloqueado(m);
   else if (t.inicio.getTime() - momento.getTime() < (pv['PAR-04'] as number) * 60_000) motivo = T.tardioMuyCerca(m);
@@ -443,7 +465,7 @@ export class PagosController {
       }
       if (await pagoEnVuelo(c, r.id)) throw err.conflicto(T.pagoEnCurso, 'PAGO_EN_CURSO');
       const t = (await turnoDetalle(c, r.turno_id, true))!;
-      if (t.estado === 'Bloqueado' || (await turnoCerrado(c, t))) {
+      if (t.estado === 'Bloqueado' || r.bloqueada_en || (await turnoCerrado(c, t))) {
         await c.query(`UPDATE retencion SET estado = 'liberada', terminada_en = $2, mensaje = $3 WHERE id = $1`, [r.id, ahora, T.horarioNoDisponibleSinCobro]);
         await liberarTurno(c, r.turno_id);
         return { error: { mensaje: T.horarioNoDisponibleSinCobro, cercanos: await turnosCercanos(c, t, ahora) } };

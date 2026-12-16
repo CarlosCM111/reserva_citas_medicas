@@ -14,6 +14,26 @@ import { auditar } from '../infra/auditoria';
 import { actor, denegar, exigirRol, SesionActiva } from '../infra/sesion';
 import { esUuid, uuid7 } from '../infra/util';
 import { encolar } from '../infra/trabajos';
+import { aplicarImpacto, evaluarImpacto, Impacto } from './afectadas';
+
+/** HU-3.3 activa: sin confirmación se devuelve el impacto para que el autor decida (AC-3.3-01). */
+function exigirConfirmacion(imp: Impacto, confirmar: unknown) {
+  if (imp.requiereConfirmar && confirmar !== true) {
+    throw err.conflicto(imp.avisos.join('. '), 'CONFIRMAR_IMPACTO', {
+      avisos: imp.avisos,
+      afectadas: imp.reprogramar.length + imp.inmediatas.length,
+      inmediatas: imp.inmediatas.length,
+      iniciadas: imp.iniciadas.length,
+      retenidas: imp.retenidas.length,
+    });
+  }
+}
+const resumenImpacto = (imp: Impacto) => ({
+  avisos: imp.avisos,
+  afectadas: imp.reprogramar.length,
+  canceladas: imp.inmediatas.length,
+  iniciadas: imp.iniciadas.length,
+});
 
 const ZONA = 'America/Bogota';
 
@@ -109,28 +129,32 @@ export class CalendarioController {
 
   @Post('festivos')
   @HttpCode(200)
-  async festivo(@Body() b: { fecha?: string; nombre?: string }, @Req() req: Request) {
+  async festivo(@Body() b: { fecha?: string; nombre?: string; confirmar?: boolean }, @Req() req: Request) {
     const s = await exigirRol(req, ['admin_general'], 'Registro de festivo', 'festivo', b?.fecha);
     if (!fechaIsoValida(b?.fecha)) throw err.dato('Indica una fecha válida', 'FECHA');
     const nombre = String(b.nombre ?? 'Festivo nacional').trim().slice(0, 80) || 'Festivo nacional';
     return tx(async (c) => {
       const ahora = reloj.now();
       const r = rango({ fecha: b.fecha });
-      const n = await afectadas(c, { inicio: r.inicio, fin: r.fin }, ahora);
-      if (n && !(await gestionAfectadasActiva(c))) {
+      const gestion = await gestionAfectadasActiva(c);
+      const n = gestion ? 0 : await afectadas(c, { inicio: r.inicio, fin: r.fin }, ahora);
+      if (n) {
         await auditar(actor(s), { accion: 'Registro de festivo', entidad: 'festivo', entidadId: null, detalle: { fecha: b.fecha, afectadas: n }, resultado: RESULTADO.rechazado }, c);
         throw err.conflicto(T.cierreAfecta(n), 'AFECTA_CITAS', { afectadas: n });
       }
+      const imp = gestion ? await evaluarImpacto(c, { inicio: r.inicio, fin: r.fin }, ahora, 'festivo') : undefined;
+      if (imp) exigirConfirmacion(imp, b.confirmar);
       await c.query('INSERT INTO festivo (fecha, nombre) VALUES ($1,$2) ON CONFLICT (fecha) DO UPDATE SET nombre = EXCLUDED.nombre', [b.fecha, nombre]);
       await encolar(c, 'busqueda.invalidar', {});
-      await auditar(actor(s), { accion: 'Registro de festivo', entidad: 'festivo', detalle: { fecha: b.fecha, nombre }, resultado: RESULTADO.exito }, c);
-      return { mensaje: T.festivoGuardado };
+      if (imp) await aplicarImpacto(c, imp, ahora, { origen: 'festivo', referencia: `festivo:${b.fecha}` });
+      await auditar(actor(s), { accion: 'Registro de festivo', entidad: 'festivo', detalle: { fecha: b.fecha, nombre, ...(imp ? resumenImpacto(imp) : {}) }, resultado: RESULTADO.exito }, c);
+      return { mensaje: T.festivoGuardado, ...(imp ? resumenImpacto(imp) : {}) };
     });
   }
 
   @Post('cierres')
   @HttpCode(200)
-  async cierre(@Body() b: { sedeId?: string; fecha?: string; inicio?: string; fin?: string; motivo?: string }, @Req() req: Request) {
+  async cierre(@Body() b: { sedeId?: string; fecha?: string; inicio?: string; fin?: string; motivo?: string; confirmar?: boolean }, @Req() req: Request) {
     const s = await exigirRol(req, ['admin_sede', 'admin_general'], 'Registro de cierre de sede', 'sede', b?.sedeId);
     if (!esUuid(b?.sedeId)) throw err.dato('Selecciona la sede', 'SEDE');
     if (s.rol === 'admin_sede' && !s.sedes.includes(b.sedeId!)) return denegar(s, 'Registro de cierre de sede', 'sede', b.sedeId);
@@ -140,16 +164,20 @@ export class CalendarioController {
     const motivo = String(b.motivo ?? 'Cierre de sede').trim().slice(0, 200) || 'Cierre de sede';
     return tx(async (c) => {
       const ahora = reloj.now();
-      const n = await afectadas(c, { sedeId: b.sedeId, inicio: r.inicio, fin: r.fin }, ahora);
-      if (n && !(await gestionAfectadasActiva(c))) {
+      const gestion = await gestionAfectadasActiva(c);
+      const n = gestion ? 0 : await afectadas(c, { sedeId: b.sedeId, inicio: r.inicio, fin: r.fin }, ahora);
+      const imp = gestion ? await evaluarImpacto(c, { sedeId: b.sedeId, inicio: r.inicio, fin: r.fin }, ahora, 'cierre') : undefined;
+      if (imp) exigirConfirmacion(imp, b.confirmar);
+      if (n) {
         await auditar(actor(s), { accion: 'Registro de cierre de sede', entidad: 'sede', entidadId: b.sedeId, sedeId: b.sedeId, detalle: { afectadas: n }, resultado: RESULTADO.rechazado }, c);
         throw err.conflicto(T.cierreAfecta(n), 'AFECTA_CITAS', { afectadas: n });
       }
       const id = uuid7(ahora.getTime());
       await c.query('INSERT INTO cierre_sede (id, sede_id, inicio, fin, motivo, autor, creado_en) VALUES ($1,$2,$3,$4,$5,$6,$7)', [id, b.sedeId, r.inicio, r.fin, motivo, s.usuarioId, ahora]);
       await encolar(c, 'busqueda.invalidar', {});
-      await auditar(actor(s), { accion: 'Registro de cierre de sede', entidad: 'cierre_sede', entidadId: id, sedeId: b.sedeId, despues: { inicio: r.inicio, fin: r.fin }, resultado: RESULTADO.exito }, c);
-      return { id, mensaje: T.cierreGuardado };
+      if (imp) await aplicarImpacto(c, imp, ahora, { origen: 'cierre de sede', referencia: id });
+      await auditar(actor(s), { accion: 'Registro de cierre de sede', entidad: 'cierre_sede', entidadId: id, sedeId: b.sedeId, despues: { inicio: r.inicio, fin: r.fin, ...(imp ? resumenImpacto(imp) : {}) }, resultado: RESULTADO.exito }, c);
+      return { id, mensaje: T.cierreGuardado, ...(imp ? resumenImpacto(imp) : {}) };
     });
   }
 
@@ -169,7 +197,7 @@ export class CalendarioController {
 
   @Post('bloqueos')
   @HttpCode(200)
-  async bloquear(@Body() b: { medicoId?: string; sedeId?: string; fecha?: string; inicio?: string; fin?: string; motivo?: string }, @Req() req: Request) {
+  async bloquear(@Body() b: { medicoId?: string; sedeId?: string; fecha?: string; inicio?: string; fin?: string; motivo?: string; confirmar?: boolean }, @Req() req: Request) {
     const s = await exigirRol(req, ['medico', 'recepcionista', 'admin_sede', 'admin_general'], 'Bloqueo de agenda', 'medico', b?.medicoId);
     const medicoId = s.rol === 'medico' ? s.medicoId : b?.medicoId;
     if (!esUuid(medicoId)) throw err.dato('Selecciona el médico', 'MEDICO');
@@ -182,8 +210,11 @@ export class CalendarioController {
     const r = rango(b);
     return tx(async (c) => {
       const ahora = reloj.now();
-      const n = await afectadas(c, { medicoId, sedeId, inicio: r.inicio, fin: r.fin }, ahora);
-      if (n && !(await gestionAfectadasActiva(c))) {
+      const gestion = await gestionAfectadasActiva(c);
+      const n = gestion ? 0 : await afectadas(c, { medicoId, sedeId, inicio: r.inicio, fin: r.fin }, ahora);
+      const imp = gestion ? await evaluarImpacto(c, { medicoId, sedeId, inicio: r.inicio, fin: r.fin }, ahora, 'bloqueo') : undefined;
+      if (imp) exigirConfirmacion(imp, b.confirmar);
+      if (n) {
         await auditar(actor(s), { accion: 'Bloqueo de agenda', entidad: 'medico', entidadId: medicoId, sedeId, detalle: { afectadas: n }, resultado: RESULTADO.rechazado }, c);
         throw err.conflicto(T.bloqueoAfecta(n), 'AFECTA_CITAS', { afectadas: n });
       }
@@ -194,9 +225,10 @@ export class CalendarioController {
          WHERE medico_id = $1 AND ($2::uuid IS NULL OR sede_id = $2) AND estado = 'Libre' AND inicio < $4 AND fin > $3`,
         [medicoId, sedeId, r.inicio, r.fin],
       );
+      if (imp) await aplicarImpacto(c, imp, ahora, { origen: 'bloqueo de agenda', referencia: id });
       await encolar(c, 'busqueda.invalidar', {});
-      await auditar(actor(s), { accion: 'Bloqueo de agenda', entidad: 'bloqueo', entidadId: id, sedeId, despues: { inicio: r.inicio, fin: r.fin, turnos: u.rowCount }, resultado: RESULTADO.exito }, c);
-      return { id, mensaje: T.bloqueoGuardado, turnosBloqueados: u.rowCount, motivo };
+      await auditar(actor(s), { accion: 'Bloqueo de agenda', entidad: 'bloqueo', entidadId: id, sedeId, despues: { inicio: r.inicio, fin: r.fin, turnos: u.rowCount, ...(imp ? resumenImpacto(imp) : {}) }, resultado: RESULTADO.exito }, c);
+      return { id, mensaje: T.bloqueoGuardado, turnosBloqueados: u.rowCount, motivo, ...(imp ? resumenImpacto(imp) : {}) };
     });
   }
 
