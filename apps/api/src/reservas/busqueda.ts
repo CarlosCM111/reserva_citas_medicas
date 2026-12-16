@@ -61,6 +61,8 @@ interface Foto {
   notas: string[];
   desde: string;
   hasta: string;
+  /** Texto del rango aplicado, con la aclaración de las fechas que se completaron solas. */
+  rango?: string;
 }
 
 function textoFecha(iso: string) {
@@ -134,7 +136,7 @@ function pagina(foto: Foto, n: number, tam: number, id: string) {
     aviso: foto.aviso,
     notas: foto.notas,
     // Rango aplicado (con fechas vacías es hoy + PAR-02, S-03): la pantalla lo muestra
-    rango: foto.desde && foto.hasta ? `Turnos del ${textoFecha(foto.desde)} al ${textoFecha(foto.hasta)}` : null,
+    rango: foto.rango ?? (foto.desde && foto.hasta ? `Turnos del ${textoFecha(foto.desde)} al ${textoFecha(foto.hasta)}` : null),
     zona: T.horaBogota,
     desde: foto.desde,
     hasta: foto.hasta,
@@ -226,6 +228,11 @@ export class BusquedaController {
     if (dias > 31) throw err.dato(T.rangoMaximo, 'RANGO');
     if (desde > ultimo) throw err.dato(T.soloHasta(textoFecha(ultimo)), 'HORIZONTE');
     let aviso: string | null = null;
+    // S-04: las fechas son opcionales; la que falte se completa (inicio = hoy, fin = inicio + PAR-02 días) y se dice en pantalla
+    const conDesde = fechaIsoValida(qy.desde);
+    const conHasta = fechaIsoValida(qy.hasta);
+    const diasDefecto = p['PAR-02'] as number;
+    const completado = conHasta ? (conDesde ? '' : ' (sin fecha inicial se busca desde hoy)') : !conDesde ? ` (sin fechas se muestran ${diasDefecto} días desde hoy)` : ` (sin fecha final se muestran ${diasDefecto} días)`;
     if (hasta > ultimo) {
       hasta = ultimo;
       aviso = T.recorteHorizonte(textoFecha(ultimo));
@@ -241,7 +248,7 @@ export class BusquedaController {
 
     const entradas = agrupar(turnos);
     const id = uuid7(ahora.getTime());
-    const foto: Foto = { vence: ahora.getTime() + (p['PAR-34'] as number) * 60_000, entradas, aviso, notas, desde, hasta };
+    const foto: Foto = { vence: ahora.getTime() + (p['PAR-34'] as number) * 60_000, entradas, aviso, notas, desde, hasta, rango: `Turnos del ${textoFecha(desde)} al ${textoFecha(hasta)}${completado}` };
     await redis.set(`busq:foto:${id}`, JSON.stringify(foto), 'EX', 3600);
     const r: Record<string, unknown> = pagina(foto, 1, tam, id);
     if (!entradas.length) {

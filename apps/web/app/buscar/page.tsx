@@ -171,7 +171,7 @@ export default function Buscar() {
               <input id="hasta" type="date" value={hasta} onChange={(e) => setHasta(e.target.value)} />
             </div>
           </div>
-          <p className="nota">Las fechas son opcionales: sin ellas se muestran los próximos días. Puedes buscar hasta 31 días a la vez.</p>
+          <p className="nota">Las fechas son opcionales: sin fecha inicial se busca desde hoy y sin fecha final se completa el rango por defecto (7 días). Puedes buscar hasta 31 días a la vez.</p>
           <button type="submit">Buscar</button>
         </fieldset>
       </form>
