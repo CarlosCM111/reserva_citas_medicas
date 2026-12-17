@@ -56,7 +56,7 @@ docker compose -f docker/compose.yaml -f docker/compose.pruebas.yaml run --rm pl
 - `docker compose -f docker/compose.yaml run --rm demo` carga los datos demo también en este entorno (los borra la siguiente prueba).
 - Para los 5 navegadores: `--project=chromium`, `firefox`, `webkit`, `movil-360` y `movil-ios`, uno a la vez.
 
-**Cobertura (V7, 16/12/2026):** 420 de los 421 casos de `Proyecto/03_fase3_priorizacion_casos_V7.csv` tienen prueba automatizada (320 solo de API, 68 solo de Playwright y 32 en ambas). Última regresión completa (16/12/2026): API 352 de 352 y Playwright 98 de 98 en cada uno de los 5 navegadores. Cada prueba lleva el ID del caso (`TC-x.y-nn`) en el nombre o en sus etiquetas; las columnas `Automatizado` y `Pruebas automatizadas` del CSV dicen dónde está cada una. Queda fuera TC-4.1-19 (p95 con agenda completa y 50 usuarios), que solo vale medido con k6 en un staging con volumen de producción. Para cruzar el CSV con las pruebas:
+**Cobertura (V7, 16/12/2026):** 420 de los 421 casos de `Proyecto/03_fase3_priorizacion_casos_V7.csv` tienen prueba automatizada (320 solo de API, 68 solo de Playwright y 32 en ambas). Última regresión completa (16/12/2026, ya con los estilos nuevos): API 352 de 352 y Playwright 98 de 98 en cada uno de los 5 navegadores, sin reintentos. Cada prueba lleva el ID del caso (`TC-x.y-nn`) en el nombre o en sus etiquetas; las columnas `Automatizado` y `Pruebas automatizadas` del CSV dicen dónde está cada una. Queda fuera TC-4.1-19 (p95 con agenda completa y 50 usuarios), que solo vale medido con k6 en un staging con volumen de producción. Para cruzar el CSV con las pruebas:
 
 ```
 docker run --rm -v "$PWD:/p" -w /p/Proyecto python:3.13-slim python verificar_trazabilidad_requerimientos_V7.py /p/Proyecto
@@ -91,6 +91,8 @@ Tarjetas del simulador de la pasarela:
 Mensajes simulados: `http://localhost:4100/control/sms/mensajes` y `/control/whatsapp/mensajes` (en el entorno de pruebas, puerto 4101).
 
 ## Comportamientos que conviene conocer
+
+- **Inicio y menú (16/12/2026):** la búsqueda sigue siendo pública (HU-4.1). Su único acceso es "Buscar cita" en el menú; el inicio ya no repite el enlace y muestra "Iniciar sesión" y "Crear cuenta" a quien no tiene sesión. Los estilos están en `apps/web/app/globals.css` (contraste AA y objetivos táctiles de 44 px; la revisión con axe de las pruebas de pantalla los verifica).
 
 - **Búsqueda (HU-4.1, S-04):** solo la especialidad es obligatoria. Sin fecha inicial se busca desde hoy; sin fecha final se completan PAR-02 días (7). Máximo 31 días por búsqueda y nunca más allá del horizonte de 60 días. La pantalla muestra el rango aplicado, por ejemplo "Turnos del 17/12/2026 al 23/12/2026 (sin fecha final se muestran 7 días)". Solo se ofrecen turnos que empiezan al menos 1 h después de la hora actual.
 - **Turno tomado a la vez:** quien retiene primero se queda con el turno; el segundo ve "Este turno acaba de ser tomado" con los turnos más cercanos. Una búsqueda nueva borra ese aviso.
