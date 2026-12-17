@@ -24,9 +24,12 @@ test.describe('HU-3.1 Plantilla de horario', { tag: ['@HU-3.1', '@inc1'] }, () =
     const tk = await qa.sesionApi('laura@clinica.com');
     const turnos = (await apiQa('GET', `/agenda/${m.id}/turnos?desde=2026-12-21&hasta=2027-03-31`, undefined, tk)).body as { fecha: string; hora: string }[];
     // Visibles en el buscador de pacientes dentro de los 5 s
-    const busq = await apiQa('GET', `/busqueda?especialidadId=${(await sql(`SELECT id FROM especialidad WHERE nombre = 'Dermatología'`))[0].id}&desde=2026-12-21&hasta=2026-12-21`);
+    // La publicación tiene hasta 5 s (AC-3.1): se consulta el buscador hasta ese plazo, no una sola vez
+    const derm = (await sql(`SELECT id FROM especialidad WHERE nombre = 'Dermatología'`))[0].id;
+    await expect
+      .poll(async () => (await apiQa('GET', `/busqueda?especialidadId=${derm}&desde=2026-12-21&hasta=2026-12-21`)).body?.entradas?.[0]?.dias?.[0]?.turnos?.length ?? 0, { timeout: Math.max(500, 5000 - (Date.now() - t0)), intervals: [250] })
+      .toBe(12);
     expect(Date.now() - t0).toBeLessThanOrEqual(5000);
-    expect(busq.body.entradas[0].dias[0].turnos).toHaveLength(12);
     expect(turnos.filter((t) => t.fecha === '21/12/2026')).toHaveLength(12);
     expect(turnos.at(-1)!.fecha).toBe('08/02/2027');
     const despues = await sql(`SELECT 1 FROM turno WHERE medico_id = $1 AND inicio >= '2027-02-14T05:00:00Z'`, [m.id]);

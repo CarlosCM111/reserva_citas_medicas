@@ -3,7 +3,10 @@
  * Variables: API_URL, SIMULADORES_URL, MAILPIT_URL, DATABASE_URL_ADMIN.
  * Toda la preparación usa endpoints /qa (solo en QA) y datos semilla: no hay credenciales reales.
  */
+import fs from 'node:fs';
+import path from 'node:path';
 import pg from 'pg';
+import { expect } from 'vitest';
 
 export const API = process.env.API_URL ?? 'http://localhost:4000';
 export const SIM = process.env.SIMULADORES_URL ?? 'http://localhost:4100';
@@ -43,7 +46,27 @@ export async function api<T = any>(metodo: string, ruta: string, cuerpo?: unknow
   } catch {
     /* texto plano */
   }
-  return { status: r.status, body, headers: r.headers, ms: performance.now() - t0 };
+  const ms = performance.now() - t0;
+  if (process.env.EVIDENCIA) registrarTrafico(metodo, ruta, cuerpo, r.status, body, ms, !!o.token);
+  return { status: r.status, body, headers: r.headers, ms };
+}
+
+/** Fase 5: guarda cada petición y respuesta de la prueba en curso, con secretos enmascarados. */
+const SENSIBLES = /^(clave|clave_?nueva|claveActual|password|contrasena|token|codigo|cvv|cvc|numero|pan|tarjeta|desafio|secreto|autorizacion)$/i;
+function enmascarar(v: unknown, prof = 0): unknown {
+  if (prof > 6 || v === null || typeof v !== 'object') return typeof v === 'string' && v.length > 400 ? v.slice(0, 400) + '…' : v;
+  if (Array.isArray(v)) return v.slice(0, 20).map((x) => enmascarar(x, prof + 1));
+  return Object.fromEntries(Object.entries(v as Record<string, unknown>).map(([k, x]) => [k, SENSIBLES.test(k) && x != null && !(k === 'codigo' && typeof x === 'string' && !/^\d{4,8}$/.test(x)) ? '***' : enmascarar(x, prof + 1)]));
+}
+function registrarTrafico(metodo: string, ruta: string, cuerpo: unknown, status: number, body: unknown, ms: number, conToken: boolean) {
+  const prueba = expect.getState().currentTestName ?? '(preparación)';
+  const dir = path.join(__dirname, '..', 'resultados');
+  fs.mkdirSync(dir, { recursive: true });
+  const rutaSegura = ruta.replace(/(token|codigo)=[^&]+/gi, '$1=***');
+  fs.appendFileSync(
+    path.join(dir, 'trafico-api.jsonl'),
+    JSON.stringify({ prueba, metodo, ruta: rutaSegura, autorizacion: conToken ? 'Bearer ***' : null, peticion: enmascarar(cuerpo), status, respuesta: enmascarar(body), ms: Math.round(ms) }) + '\n',
+  );
 }
 
 export const get = <T = any>(ruta: string, o?: Opciones) => api<T>('GET', ruta, undefined, o);
@@ -53,7 +76,12 @@ export const del = <T = any>(ruta: string, o?: Opciones) => api<T>('DELETE', rut
 
 // ---------- Entorno de QA ----------
 export async function reiniciar(): Promise<void> {
-  const r = await post('/qa/reiniciar');
+  // El reinicio vacía tablas que el worker puede estar usando: un bloqueo mutuo responde 409; se reintenta (infraestructura de prueba)
+  let r = await post('/qa/reiniciar');
+  for (let i = 0; i < 3 && r.status === 409; i++) {
+    await new Promise((ok) => setTimeout(ok, 500));
+    r = await post('/qa/reiniciar');
+  }
   if (r.status !== 200) throw new Error(`reiniciar: ${r.status} ${JSON.stringify(r.body)}`);
 }
 

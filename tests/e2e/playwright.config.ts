@@ -28,7 +28,8 @@ export default defineConfig({
     locale: 'es-CO',
     timezoneId: 'America/Bogota',
     trace: CI ? 'on-first-retry' : 'retain-on-failure',
-    screenshot: 'only-on-failure',
+    // Fase 5 (EVIDENCIA=1): captura de pantalla de cada caso, también de los que pasan
+    screenshot: process.env.EVIDENCIA ? 'on' : 'only-on-failure',
     video: 'retain-on-failure',
   },
   projects: [

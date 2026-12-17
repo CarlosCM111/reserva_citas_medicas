@@ -18,10 +18,14 @@ test.describe('HU-3.5 Agenda del día (V7, pantalla)', { tag: ['@HU-3.5', '@inc3
 
   test('TC-3.5-02 La agenda no expone datos de tarjeta ni en pantalla ni en la API', { tag: ['@TC-3.5-02', '@P3', '@seguridad'] }, async ({ page }) => {
     await iniciarSesion(page, 'rec.norte@clinica.com');
-    const respuesta = page.waitForResponse((r) => r.url().includes('/agenda-dia'));
+    // Se lee el cuerpo apenas llega: WebKit lo descarta si la página navega antes de leerlo
+    let cuerpo = '';
+    page.on('response', async (r) => {
+      if (r.url().includes('/agenda-dia')) cuerpo = (await r.text().catch(() => '')) || cuerpo;
+    });
     await page.goto('/agenda');
-    const cuerpo = await (await respuesta).text();
     await expect(page.getByRole('table')).toBeVisible();
+    await expect.poll(() => cuerpo).not.toBe('');
     await expect(page.getByRole('row')).toHaveCount(4);
     const pantalla = await page.locator('main').innerText();
     for (const t of [cuerpo, pantalla]) {

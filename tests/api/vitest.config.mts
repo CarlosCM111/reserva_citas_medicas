@@ -8,6 +8,6 @@ export default defineConfig({
     sequence: { concurrent: false },
     testTimeout: 60_000,
     hookTimeout: 60_000,
-    reporters: ['default', ['junit', { outputFile: 'resultados/junit-api.xml' }]],
+    reporters: ['default', ['junit', { outputFile: 'resultados/junit-api.xml' }], ['json', { outputFile: 'resultados/resultados-api.json' }]],
   },
 });
